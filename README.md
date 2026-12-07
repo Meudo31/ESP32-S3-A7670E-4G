@@ -1,33 +1,166 @@
-# ESP32-Moto
+# Moto ESP32 : boîtier connecté pour Indian Scout Bobber 2025
 
-Boîtier connecté pour moto, basé sur la carte **Waveshare ESP32-S3 A7670E 4G**, piloté par une application Android en Bluetooth.
+Boîtier télématique pour moto, construit sur la carte **Waveshare ESP32-S3 A7670E 4G**, et son **application Android**.
+Il suit la moto en 4G et en GPS, prévient par SMS, téléphone avec le micro et le haut-parleur de la carte,
+prend des photos, enregistre tout sur la carte SD, écoute le bus CAN de la moto, et envoie tout chez Google
+quand la moto rentre à la maison. L'application le pilote en Bluetooth et en Wi-Fi.
 
-> 🚧 Projet en cours de développement : le firmware compile, mais plusieurs fonctions restent à valider sur la carte (voir [À vérifier sur la carte](#à-vérifier-sur-la-carte)).
+> 🚧 **Projet en cours.** Firmware **0.7.8**, application **0.7.7**. Le firmware compile et la plupart des fonctions
+> tournent sur la carte, mais certaines restent à valider sur la moto (voir [À vérifier sur la carte](#à-vérifier-sur-la-carte)).
 
----
+## Sommaire
 
-## Fonctionnalités
-
-- **GPS** (GPS, GLONASS, Galileo, BeiDou) par le modem A7670E : position, vitesse, altitude, cap, satellites, précision
-- **Alertes SMS** : à l'allumage (batterie, réseau), dès que le GPS trouve une position (lien Google Maps), puis à chaque déplacement de plus de 5 km. Chaque genre d'alerte se coupe dans l'appli ; un SMS « Stop » / « Marche » depuis le numéro des alertes coupe ou remet tout
-- **4G** : SMS envoyés et reçus, appels sortants et entrants, toutes les informations du réseau et de la carte SIM
-- **Photo** enregistrée sur la carte SD, un dossier par jour : `/photos/jj-mm-aaaa/jj-mm-aaaa_hh-mm-ss_ESP32-A7670.jpg`
-- **Bande de 14 LED NeoPixel** (GPIO 2) avec 13 animations, changées par le **bouton** (GPIO 21) ou l'application.
-  L'animation « État des modules » allume un voyant par module (carte SD, modem, réseau 4G, GPS, batterie, caméra, appli) :
-  fixe s'il fonctionne, bref éclair toutes les 1/2 s sinon ; les autres LED font un chenillard bleu
-- **Haut-parleur** du modem : nom de l'animation prononcé à chaque changement, son à l'arrivée d'un SMS, sonnerie et voix de l'appelant
-- **Batterie** : charge, tension, en charge ou non, source d'alimentation, autonomie (jauge MAX17048)
-- **Journal** du module : un fichier par jour sur la carte SD (`/journaux/jj-mm-aaaa.log`), aussi visible en direct dans l'application
-- **Explorateur de la carte SD** dans l'application : parcourir, renommer, déplacer, supprimer, créer des dossiers, télécharger
-- **Mise à jour du firmware** depuis l'application, par Wi-Fi (le module ouvre son Wi-Fi le temps du transfert) ou par Bluetooth
-- **Wi-Fi à la demande** pour les gros fichiers : environ 50 fois plus rapide que le Bluetooth, éteint le reste du temps
-- **État du module** : processeur, mémoires, tâches FreeRTOS, version de la carte (V1 ou V2, détectée au démarrage)
-
-L'application Android est dans [`android/`](android/README.md), le protocole Bluetooth dans [`docs/protocole_ble.md`](docs/protocole_ble.md).
+- [Téléchargements](#téléchargements)
+- [Ce que fait le module (ESP32)](#ce-que-fait-le-module-esp32)
+- [Ce que fait l'application Android](#ce-que-fait-lapplication-android)
+- [Matériel et brochage](#matériel-et-brochage)
+- [Installer le firmware](#installer-le-firmware)
+- [Premier démarrage](#premier-démarrage)
+- [Commandes par SMS](#commandes-par-sms)
+- [Fichiers sur la carte SD](#fichiers-sur-la-carte-sd)
+- [Architecture du firmware](#architecture-du-firmware)
+- [Compiler soi-même](#compiler-soi-même)
+- [À vérifier sur la carte](#à-vérifier-sur-la-carte)
+- [Documentation](#documentation)
 
 ---
 
-## Matériel
+## Téléchargements
+
+Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** faite par GitHub (quelle que soit la branche).
+
+| Fichier | Lien direct | Usage |
+|---|---|---|
+| Application Android | [MotoESP32.apk](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/appli-test/MotoESP32.apk) | À installer sur le téléphone (Android 8.0 minimum) |
+| Firmware pour mise à jour | [firmware.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/firmware.bin) | À envoyer **par l'application** (Wi-Fi ou Bluetooth), ou par USB à l'adresse `0x10000` |
+| Firmware complet | [firmware-complet-0x0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/firmware-complet-0x0.bin) | À écrire par USB **à l'adresse `0x0`** avec un outil web (ESPHome Web, Spacehuhn…) |
+| Morceaux séparés | [bootloader.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/bootloader.bin), [partitions.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/partitions.bin), [boot_app0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/boot_app0.bin) | Pour esptool (`0x0`, `0x8000`, `0xe000`) |
+
+> ℹ️ Le firmware publié est compilé avec le code PIN Bluetooth d'exemple **123456** (celui de `include/secrets.example.h`).
+> Pour un autre code, compiler soi-même avec son propre `include/secrets.h`.
+
+---
+
+## Ce que fait le module (ESP32)
+
+### 📍 GPS et suivi
+- Position par le GNSS du modem A7670E (GPS, GLONASS, Galileo, BeiDou) : latitude, longitude, vitesse, altitude, cap,
+  satellites par constellation, précision.
+- **Trace GPS** enregistrée sur la carte SD, un fichier par jour (`/gps/jj-mm-aaaa.csv`).
+- Heure du module prise au GPS, puis au réseau 4G, puis au téléphone (fuseau France, heure d'été automatique).
+
+### 📶 4G, SMS et alertes
+- Réseau 4G : opérateur, technologie, force du signal, cellule, état et numéros de la carte SIM.
+- **SMS** : envoi (accents compris, découpage des longs messages) et réception, liste et suppression des SMS de la SIM.
+- **Alertes SMS automatiques** vers un numéro choisi dans l'appli :
+  - à l'allumage (charge de la batterie, réseau) ;
+  - quand le GPS trouve sa position (avec un lien Google Maps) ;
+  - à chaque **déplacement de plus de 5 km** (distance, vitesse, lien Google Maps).
+  Chaque type d'alerte se coupe séparément dans l'appli, et tout se coupe ou se remet par SMS (voir [Commandes par SMS](#commandes-par-sms)).
+
+### 📞 Appels avec le micro de la carte
+- Appels sortants et entrants : composer, décrocher, raccrocher, touches DTMF.
+- Le **micro MEMS de la carte** (composant « 6186 » près de l'USB, relié au modem) sert de micro : sensibilité réglable de 0 à 8,
+  micro coupé ou non, test du micro.
+- **Décrochage automatique** (après environ 2 sonneries) des appels venant du numéro des alertes : on entend ce qui se passe autour de la moto.
+- SMS **« Appelle »** depuis le numéro des alertes : le module rappelle ce numéro.
+
+### 🔊 Haut-parleur
+- Haut-parleur branché sur les pastilles SPK du modem : sonnerie, son à l'arrivée d'un SMS, voix de l'appelant,
+  nom de l'animation annoncé à chaque changement (voix de synthèse du modem), volume réglable.
+- Sons personnalisés facultatifs : `/sons/sms.wav` et `/sons/sonnerie.wav` (WAV mono 8 kHz) sur la carte SD, puis « Installer les sons » dans l'appli.
+
+### 📷 Caméra
+- Photo demandée par l'appli, enregistrée sur la carte SD dans un dossier par jour
+  (`/photos/jj-mm-aaaa/jj-mm-aaaa_hh-mm-ss_ESP32-A7670.jpg`).
+- **Tous les réglages du capteur** (OV2640 / OV5640) depuis l'appli : taille, qualité, luminosité, contraste, saturation, netteté,
+  balance des blancs, exposition, gain, effets, miroir, retournement, corrections de pixels, mire de test… et retour aux réglages par défaut.
+
+### 🏍️ Bus CAN de la moto (désactivé pour l'instant)
+- Écoute **seule** (le module n'envoie jamais rien sur le bus) avec le contrôleur TWAI intégré de l'ESP32-S3 et un transceiver 3,3 V SN65HVD230.
+- Recherche automatique de la vitesse du bus, décodage **SAE J1939** (bus Indian / Polaris) et des réponses OBD-II.
+- Enregistrement des **trames brutes** sur la carte SD (`/can/jj-mm-aaaa/*.csv`, lisibles avec un tableur ou SavvyCAN).
+- ⚠️ **Désactivé dans le firmware actuel** : le transceiver n'est pas encore câblé. Pour le réactiver, voir `BROCHE_CAN_TX` / `BROCHE_CAN_RX`
+  dans [`include/configuration.h`](include/configuration.h) (TX = GPIO 3, RX = GPIO 1). Détails dans [`docs/canbus_indian.md`](docs/canbus_indian.md).
+
+### 💡 Bande NeoPixel et bouton
+- Bande de **14 LED WS2812B** sur le GPIO 2, **13 animations** : Rainbow, Breathing, Sweep, Comet, Campfire, Beacon, Stars, Chaser,
+  Confetti, Ocean wave, Blue chaser, **Module status**, All LEDs off. Luminosité réglable.
+- **Module status** : une LED par module (carte SD, modem 4G, réseau 4G, GPS, batterie, caméra, appli connectée), fixe si le module
+  fonctionne, bref éclair sinon.
+- **Bouton** (GPIO 21) : appui court = animation suivante, appui long = allumer / éteindre la bande.
+
+### 🔋 Batterie et alimentation
+- Jauge MAX17048 : charge (%), tension, en charge ou non, autonomie estimée, source d'alimentation (moto 12 V, USB ou batterie, déduite de la charge).
+
+### 💾 Carte SD et journal
+- **Journal** du module : port série, carte SD (un fichier par jour, `/journaux/jj-mm-aaaa.log`) et en direct dans l'appli.
+- **Explorateur de fichiers** pour l'appli : parcourir, renommer, déplacer, supprimer, créer un dossier, télécharger, envoyer un fichier.
+
+### 📲 Liaison avec l'application
+- **Bluetooth Low Energy** (nom `Moto_ESP32`, appairage avec code PIN) : données en direct, commandes, journal.
+- **Wi-Fi à la demande** : le module ouvre son propre point d'accès `Moto_ESP32` (WPA2, adresse `192.168.4.1`) le temps d'un transfert,
+  puis le referme. Tous les transferts de fichiers et les mises à jour passent par là (environ 50 fois plus rapide que le Bluetooth).
+- Protocole décrit dans [`docs/protocole_ble.md`](docs/protocole_ble.md).
+
+### ⬆️ Mise à jour du firmware sans fil (OTA)
+- Par **Wi-Fi** (quelques secondes) ou, en secours, par **Bluetooth**, depuis l'écran Mise à jour de l'appli.
+- Vérification MD5, deux emplacements de firmware (app0 / app1) : le firmware en place reste tant que le nouveau n'est pas complet.
+- Le module refuse un fichier qui n'est pas un firmware d'application (par exemple `firmware-complet-0x0.bin`, réservé à l'USB).
+
+### 🏠 Synchronisation au Wi-Fi de la maison
+Quand la moto arrive à portée du Wi-Fi de la maison (et roule à moins de 15 km/h), le module s'y connecte seul et envoie
+ce que la carte SD a enregistré depuis la dernière fois, **gratuitement, sur le compte Google** :
+
+| Sur la carte SD | Destination |
+|---|---|
+| Journal `/journaux/*.log` | Google Sheets « Moto ESP32 - année », onglet **Journal** |
+| Trace GPS `/gps/*.csv` | Google Sheets « Moto ESP32 - année », onglet **GPS** (avec liens Google Maps) |
+| Trames CAN `/can/*/*.csv` | Google Drive, dossier **Moto ESP32** |
+| Photos `/photos/*/*.jpg` | Google Photos, album **Moto ESP32** |
+
+Rien n'est effacé de la carte, une coupure ne fait rien perdre (progression dans `/synchro/progression.txt`), et l'appli
+peut forcer une synchro ou **tester le Wi-Fi** (le module explique pourquoi ça échoue). Un serveur PostgREST / Supabase
+est aussi possible en option (scripts dans [`serveur/`](serveur/)). Mise en place pas à pas : [`docs/synchro_maison.md`](docs/synchro_maison.md).
+
+### 🛠️ Surveillance et diagnostic
+- Processeur, mémoires (interne et PSRAM), piles de toutes les tâches FreeRTOS, compteur de démarrages, version de la carte (V1 / V2, détectée au démarrage).
+- **Rapport de plantage** : après un plantage, le résumé enregistré dans la partition « coredump » est lu au démarrage suivant et affiché dans l'appli.
+- Protections au démarrage (un module ne lit jamais l'état d'un autre avant qu'il soit prêt) et pendant le Wi-Fi (réserve de mémoire interne, synchro suspendue après un plantage).
+
+---
+
+## Ce que fait l'application Android
+
+Application **Moto ESP32** (Kotlin / Jetpack Compose, Android 8.0 minimum). Un menu latéral donne un écran par fonction :
+
+| Écran | Contenu |
+|---|---|
+| **Tableau de bord** | Résumé de tout le module (batterie, GPS, 4G, animation, appel en cours) et tableau de bord de la moto (données CAN) en haut |
+| **GPS et carte** | Carte OpenStreetMap avec le trajet, compteur de vitesse, boussole, altitude, satellites par constellation, précision, courbes |
+| **Bus CAN de la moto** | Tableau de bord façon compteur (moteur, vitesse, compteur total et trip, autonomie, conso, essence, pneus, béquille, embrayage, frein, clignotants, feux, régulateur, capteur de chute…), trames reçues, vitesse du bus, enregistrement sur la SD |
+| **SMS, appels, 4G** | Lire, envoyer, supprimer les SMS ; composer, décrocher, raccrocher ; réglage du micro, décrochage automatique ; réseau et SIM avec historique du signal ; numéro et types d'alertes SMS, SMS de test |
+| **Photo** | Prendre une photo, la voir, régler tous les paramètres de la caméra |
+| **Fichiers de la carte SD** | Parcourir, renommer, déplacer, supprimer, créer un dossier, télécharger sur le téléphone, envoyer du téléphone vers la carte |
+| **Lumières et son** | Choix de l'animation, luminosité, allumer / éteindre, volume, sortie audio, faire parler le module, tester le son |
+| **Batterie et alimentation** | Charge, tension, source, autonomie, historique |
+| **Module** | Processeur, mémoires, tâches FreeRTOS, carte SD, version de la carte, déconnexions Bluetooth, dernier plantage, redémarrage |
+| **Journal** | Journal du module en direct |
+| **Synchro à la maison** | Wi-Fi de la maison, codes Google, état de la dernière synchro, « Synchroniser maintenant », test du Wi-Fi |
+| **Mise à jour du firmware** | Choisir un `firmware.bin` sur le téléphone et l'envoyer (Wi-Fi d'abord, Bluetooth en secours, 3 essais) |
+
+Autres comportements :
+- Un **appel entrant** s'affiche par-dessus n'importe quel écran.
+- Le dernier module utilisé est mémorisé (bouton « Se connecter à ma moto ») ; le tableau de bord CAN reste visible même sans connexion.
+- Pour les transferts Wi-Fi, le téléphone rejoint tout seul le Wi-Fi `Moto_ESP32` (Android 10+), puis revient à son réseau.
+  ⚠️ **Couper le VPN du téléphone** pendant une mise à jour : il bloque l'adresse `192.168.4.1` du module.
+- Le fond de carte OpenStreetMap a besoin d'Internet sur le téléphone.
+
+Code et compilation de l'appli : [`android/README.md`](android/README.md).
+
+---
+
+## Matériel et brochage
 
 | Élément | Détail |
 |---|---|
@@ -35,128 +168,187 @@ L'application Android est dans [`android/`](android/README.md), le protocole Blu
 | Modem | SIMCom A7670E (LTE Cat-1 / 2G / GNSS), relié en UART à l'ESP32-S3 |
 | Antennes | LTE et GNSS (connecteurs IPEX) |
 | Caméra | OV2640 / OV5640 (connecteur 24 broches) |
-| Stockage | Carte micro-SD |
-| Batterie | Li-ion 18650 |
+| Micro | Micro MEMS de la carte, relié au modem (MIC_P / MIC_N) |
 | Haut-parleur | Sur les pastilles SPK du modem |
-| Bande LED | 14 × WS2812B sur GPIO 2 |
-| Bouton | Entre GPIO 21 et la masse (GND) |
+| Stockage | Carte micro-SD |
+| Batterie | Li-ion 18650, jauge MAX17048 |
+| Bande LED | 14 × WS2812B |
+| Bouton | Entre le GPIO 21 et la masse |
+| Bus CAN (à venir) | Transceiver 3,3 V SN65HVD230 |
 | Alimentation moto | 12 V sur l'entrée solaire (cavalier MPPT SET sur 12 V) |
 
-### Interrupteurs DIP (dos de la carte)
-
-| DIP | Position | Rôle |
-|---|---|---|
-| CAM | ON | Alimente la caméra |
-| 4G | ON | Alimente et démarre le modem |
+Interrupteurs DIP au dos de la carte : **CAM** sur ON (alimente la caméra) et **4G** sur ON (alimente et démarre le modem).
+La carte SIM doit avoir son **code PIN désactivé**.
 
 ### Broches
-
-Communes aux deux versions (voir [`include/configuration.h`](include/configuration.h)) :
 
 | Fonction | GPIO |
 |---|---|
 | Bande NeoPixel | 2 |
 | Bouton des animations | 21 |
+| Bus CAN TX / RX (désactivé) | 3 / 1 |
 | Modem A7670E (UART, sens détecté au démarrage) | 17, 18 |
-| Carte SD (SDMMC 1 bit) | CLK 5, CMD 4, D0 6 (pas de détection de carte câblée) |
+| Carte SD (SDMMC 1 bit) | CLK 5, CMD 4, D0 6 (pas de détection de carte) |
 | LED RGB de la carte | 38 |
 | Caméra SIOD / SIOC, D0 à D7 | 15 / 16, 7 à 14 |
 | Moniteur série (UART0, via CH343) | TX 43, RX 44 |
 
-Qui changent entre V1 et V2 (voir [`include/module_carte.h`](include/module_carte.h)) :
+Broches qui changent entre V1 et V2 (voir [`src/module_carte.cpp`](src/module_carte.cpp)) :
 
 | Fonction | V1 | V2 |
 |---|---|---|
 | Jauge batterie MAX17048 (SDA / SCL) | 3 / 2 | 15 / 16 |
-| Caméra XCLK, VSYNC, HREF, PCLK | 34, 36, 35, 37 | 39, 42, **41**, 46 |
+| Caméra XCLK, VSYNC, HREF, PCLK | 34, 36, 35, 37 | 39, 42, 41, 46 |
 
 Au démarrage, le module cherche la jauge sur 15/16 (V2), puis sur 3/2 (V1), puis regarde la taille de la PSRAM.
+Sur la V2, le GPIO 41 sert à la caméra et le GPIO 40 au signal RI du modem : c'est pourquoi la bande est sur le GPIO 2.
+Sur la V1, le GPIO 2 est l'horloge de la jauge (bande désactivée) et le GPIO 3 sa donnée (bus CAN désactivé).
 
-> ⚠️ **Sur la V2, la caméra utilise le GPIO 41 et le modem le GPIO 40 (signal RI)** : la bande NeoPixel est donc sur le GPIO 2
-> (broche 16 du connecteur 2). Sur la V1, le GPIO 2 est l'horloge de la jauge : le firmware y désactive la bande.
-> Si la bande est un jour remise sur le 41, le firmware la garde et désactive la caméra.
+Brochage complet : [image Waveshare](ESP32-A7970_Brochage.png) et [tableau des GPIO](ESP32-A7970_Brochage.csv).
 
 ---
 
-## Architecture logicielle
+## Installer le firmware
+
+### Première fois, ou changement de table des partitions : par USB
+
+1. Brancher la carte sur le port USB-C (convertisseur CH343).
+2. Avec un **outil web** qui écrit à l'adresse `0x0` (ESPHome Web, Spacehuhn ESPWebTool…) :
+   écrire **`firmware-complet-0x0.bin`** à l'adresse **`0x0`**.
+   ⚠️ Ne jamais écrire `firmware.bin` à `0x0` : la carte ne démarre plus (« Invalid image block »).
+3. Ou avec esptool : `bootloader.bin` à `0x0`, `partitions.bin` à `0x8000`, `boot_app0.bin` à `0xe000`, `firmware.bin` à `0x10000`.
+   Sans `bootloader.bin`, les réglages enregistrés (NVS) sont conservés.
+
+Si le téléversement échoue : maintenir **BOOT**, appuyer brièvement sur **RESET**, relâcher **BOOT** au début de l'écriture.
+
+### Ensuite : sans fil, depuis l'application
+
+Écran **Mise à jour du firmware** → choisir `firmware.bin` → Envoyer. L'appli passe par le Wi-Fi du module, et par le Bluetooth si le Wi-Fi échoue.
+Le module redémarre sur le nouveau firmware ; l'appli vérifie la nouvelle date de compilation après reconnexion.
+
+---
+
+## Premier démarrage
+
+1. Installer l'APK, ouvrir l'appli, autoriser le Bluetooth et la position.
+2. **Rechercher un module** → `Moto_ESP32` → saisir le code PIN Bluetooth (123456 avec le firmware publié).
+3. Les fois suivantes : bouton **Se connecter à ma moto**.
+4. Dans **SMS, appels, 4G** : enregistrer le numéro qui recevra les alertes et pourra commander le module par SMS.
+5. Facultatif : **Synchro à la maison** pour le Wi-Fi de la maison et les codes Google ([guide](docs/synchro_maison.md)).
+
+Tous les réglages faits dans l'appli sont gardés dans la mémoire du module (NVS) et survivent aux mises à jour.
+
+---
+
+## Commandes par SMS
+
+Acceptées **uniquement depuis le numéro des alertes** (majuscules et accents indifférents) :
+
+| SMS | Effet |
+|---|---|
+| `Stop` (ou `Arrêt`) | Coupe toutes les alertes SMS automatiques |
+| `Marche` (ou `Start`) | Remet les alertes SMS automatiques |
+| `Appelle` (ou `Appel`, `Rappel`) | Le module rappelle ce numéro (micro de la carte) |
+
+Le module répond par SMS pour confirmer.
+
+---
+
+## Fichiers sur la carte SD
+
+```
+/journaux/jj-mm-aaaa.log              journal du module, un fichier par jour
+/gps/jj-mm-aaaa.csv                   trace GPS du jour
+/photos/jj-mm-aaaa/*.jpg              photos, un dossier par jour
+/can/jj-mm-aaaa/*.csv                 trames CAN brutes (quand le bus est actif)
+/sons/sms.wav, /sons/sonnerie.wav     sons personnalisés (facultatifs)
+/synchro/progression.txt              ce qui est déjà parti chez Google
+```
+
+---
+
+## Architecture du firmware
 
 Chaque fonction est un **module** (`src/module_xxx.cpp` + `include/module_xxx.h`) qui tourne dans **sa propre tâche FreeRTOS**.
-Le code est écrit en français, avec des noms explicites, pour se lire presque comme un livre.
-Les tâches de communication sont sur le cœur 0, les traitements sur le cœur 1.
+Le code est en français, avec des noms explicites, pour se lire presque comme un livre.
+Les communications (modem, Bluetooth) tournent sur le cœur 0, les traitements (caméra, SD, LED, capteurs) sur le cœur 1.
 
 ```
 src/
-├── main.cpp                         Démarre les modules dans l'ordre, puis laisse FreeRTOS travailler
-├── module_carte.cpp                 Détecte la version de la carte (V1 ou V2) et ses broches
-├── module_systeme.cpp               Processeur, mémoires, tâches surveillées, compteur de démarrages
-├── module_journal.cpp               Journal : série, carte SD (un fichier par jour) et application
+├── main.cpp                         Démarre les modules dans l'ordre
+├── module_carte.cpp                 Version de la carte (V1 ou V2) et ses broches
+├── module_systeme.cpp               Processeur, mémoires, tâches, démarrages, rapport de plantage
+├── module_journal.cpp               Journal : série, carte SD et application
 ├── module_carte_sd.cpp              Accès à la carte SD partagé entre les tâches
-├── module_horloge.cpp               Heure du module (GPS, puis réseau, puis téléphone)
+├── module_horloge.cpp               Heure (GPS, réseau, téléphone)
 ├── module_modem.cpp                 Seul module qui parle au modem (commandes AT, notifications)
 ├── module_reseau_4g.cpp             Réseau 4G, carte SIM, signal
 ├── module_sms.cpp                   Envoi et réception des SMS
-├── module_alertes_sms.cpp           SMS automatiques : allumage, position trouvée, déplacement de 5 km
-├── module_appels.cpp                Appels entrants et sortants
+├── module_alertes_sms.cpp           Alertes automatiques et commandes par SMS
+├── module_appels.cpp                Appels, micro, DTMF, décrochage automatique
 ├── module_haut_parleur.cpp          Voix de synthèse, sons, sonnerie, volume
-├── module_gps.cpp                   Position GNSS
-├── module_camera.cpp                Photos sur la carte SD
+├── module_gps.cpp                   Position GNSS et trace sur la SD
+├── module_camera.cpp                Photos et réglages du capteur
+├── module_canbus.cpp                Bus CAN : écoute, décodage J1939 / OBD-II, enregistrement
 ├── module_neopixels.cpp             Les 13 animations de la bande LED
-├── module_bouton.cpp                Bouton : appui court = animation suivante, appui long = allumer / éteindre
+├── module_bouton.cpp                Bouton des animations
 ├── module_batterie.cpp              Jauge de batterie et source d'alimentation
 ├── module_explorateur_fichiers.cpp  Fichiers de la carte SD pour l'application
-├── module_mise_a_jour.cpp           Mise à jour du firmware par Bluetooth
+├── module_mise_a_jour.cpp           Mise à jour du firmware (OTA)
 ├── module_appli.cpp                 Bluetooth : données, commandes, journal vers l'application
-├── module_wifi.cpp                  Wi-Fi à la demande : gros transferts de fichiers et mise à jour
+├── module_wifi.cpp                  Wi-Fi à la demande : transferts et mise à jour
+├── module_synchro.cpp               Synchro au Wi-Fi de la maison (Google Sheets, Drive, Photos)
 └── outils_texte.cpp                 Conversions de texte (UCS2 du modem, découpage des champs)
 ```
 
-L'ancien firmware (liaison USB avec le modem, MMS, Wi-Fi, bus CAN, accéléromètre) est conservé dans [`archives/`](archives/) pour en reprendre des morceaux plus tard.
+Tous les réglages qu'on peut avoir envie de changer (broches, version, délais) sont dans [`include/configuration.h`](include/configuration.h).
+Table des partitions : [`partitions_moto.csv`](partitions_moto.csv) (16 Mo, deux emplacements de firmware de 6,25 Mo, coredump de 256 Ko).
+L'ancien firmware est conservé dans [`archives/`](archives/), et des programmes de test du matériel dans [`tests/`](tests/README.md).
 
 ---
 
-## Compilation
+## Compiler soi-même
 
-**Sans rien installer** : à chaque modification, GitHub compile le firmware (onglet **Actions** → « Firmware ESP32 »).
-L'artefact **firmware-esp32** contient `firmware.bin`, à envoyer par l'application (écran Mise à jour).
+**Sans rien installer** : à chaque modification, GitHub Actions compile le firmware (« Firmware ESP32 ») et l'appli (« Application Android »)
+et met les fichiers dans les releases [`firmware-test`](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/tag/firmware-test)
+et [`appli-test`](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/tag/appli-test).
+Le fichier de symboles `firmware.elf` de chaque compilation est gardé en artefact pour décoder les plantages.
 
 **Avec PlatformIO** (VS Code) :
 1. Copier `include/secrets.example.h` en `include/secrets.h` et choisir le code PIN Bluetooth (`SECRET_BLE_PIN`).
-   Ce fichier n'est jamais envoyé sur GitHub.
+   Les autres valeurs (numéro des alertes, Wi-Fi de la maison, codes Google) sont facultatives : tout se règle aussi depuis l'appli.
+   **Ce fichier n'est jamais envoyé sur GitHub** (il est dans `.gitignore`).
 2. Vérifier le type de PSRAM dans `platformio.ini` :
    - ESP32-S3**R8** (8 Mo, OPI) : `board_build.arduino.memory_type = qio_opi`
    - ESP32-S3**R2** (2 Mo, Quad) : `board_build.arduino.memory_type = qio_qspi`
-3. Brancher la carte sur le port USB-C (convertisseur CH343), **Upload**, puis **Monitor** (115200 bauds).
+3. Brancher la carte en USB-C, **Upload**, puis **Monitor** (115200 bauds).
 
-Si le téléversement échoue : maintenir **BOOT**, appuyer brièvement sur **RESET**, relâcher **BOOT** au début du téléversement.
-
-La carte SIM doit avoir son **code PIN désactivé**.
-
-### Sons personnalisés (facultatif)
-
-Déposer `/sons/sms.wav` et `/sons/sonnerie.wav` (WAV mono 8 kHz) sur la carte SD, puis « Installer les sons » dans l'application.
-Sans eux, le module prononce une phrase à la place.
+**Application** : ouvrir `android/` dans Android Studio, ou `cd android && ./gradlew assembleDebug`.
 
 ---
 
 ## À vérifier sur la carte
 
-Ces points ne peuvent pas être testés sans la carte :
+- **Bus CAN** : à câbler (SN65HVD230 sur GPIO 3 / 1) puis réactiver dans `configuration.h`. Le décodage J1939 n'a pas encore été vu sur la moto.
+- **Appels** : le micro de la carte et le décrochage automatique sont à confirmer en vrai ; certaines variantes de l'A7670E n'ont pas de voix.
+- **Synchro à la maison** : demande la création des codes Google (voir le guide) ; pas encore essayée de bout en bout.
+- **Caméra** : réglages à valider sur la carte V2.
+- **Source d'alimentation** : la carte ne mesure pas directement le 12 V ni l'USB ; la source est déduite de la charge.
+  Pour une vraie mesure, câbler un pont diviseur vers une entrée analogique (`BROCHE_MESURE_12V`, `BROCHE_MESURE_USB`).
+- **GPS** : l'ordre des champs de `AT+CGNSSINFO` peut varier selon la version du modem.
 
-- **Modem** : la liaison UART 17/18 (le sens est détecté automatiquement) ; s'il ne démarre pas seul, renseigner `BROCHE_ALLUMAGE_MODEM`.
-- **Haut-parleur** : branché sur les pastilles SPK du modem ; la voix de synthèse (`AT+CTTS`) n'existe pas sur toutes les variantes de l'A7670E
-  (la variante « LNXY-UBL » n'a pas du tout de voix). L'application affiche si le modem sait téléphoner.
-- **Caméra** : à essayer maintenant que la bande NeoPixel n'est plus sur le GPIO 41.
-- **Bouton** : doit relier le GPIO 21 à la masse (le firmware active la résistance de tirage interne).
-- **Source d'alimentation** : la carte ne permet pas de mesurer directement le 12 V ou l'USB ; la source est déduite de la charge de la batterie.
-  Pour une mesure exacte, câbler un pont diviseur vers une entrée analogique (`BROCHE_MESURE_12V`, `BROCHE_MESURE_USB`).
-- **GPS** : l'ordre des champs de `AT+CGNSSINFO` (nombre de satellites par constellation) peut varier selon la version du modem.
-- **Bluetooth** : la vitesse de téléchargement des fichiers et des photos.
+Plan de test complet : [`docs/plan_de_test.md`](docs/plan_de_test.md).
 
 ---
 
 ## Documentation
 
 - [Anatomie du firmware](docs/architecture_firmware.html) : diagramme interactif (tâches FreeRTOS, files et verrous, séquences, modem, BLE, mémoire). Télécharger le fichier et l'ouvrir dans un navigateur.
-- [Brochage de la carte](ESP32-A7970_Brochage.png) (image Waveshare) et [tableau des GPIO](ESP32-A7970_Brochage.csv).
-- [Documentation Waveshare ESP32-S3-A7670E-4G](https://docs.waveshare.com/ESP32-S3-A7670E-4G)
-- [FAQ Waveshare](https://docs.waveshare.com/ESP32-S3-A7670E-4G/FAQ)
+- [Protocole Bluetooth et Wi-Fi entre le module et l'appli](docs/protocole_ble.md)
+- [Synchronisation au Wi-Fi de la maison](docs/synchro_maison.md)
+- [Bus CAN de l'Indian](docs/canbus_indian.md)
+- [Plan de test](docs/plan_de_test.md)
+- [Application Android](android/README.md)
+- [Documentation Waveshare ESP32-S3-A7670E-4G](https://docs.waveshare.com/ESP32-S3-A7670E-4G) et [FAQ](https://docs.waveshare.com/ESP32-S3-A7670E-4G/FAQ)
+
+Licence : voir [LICENSE](LICENSE).
