@@ -4,6 +4,8 @@ Application Kotlin / Jetpack Compose pour piloter le module de la moto en Blueto
 
 ## Fonctions
 
+La liste complète et à jour des écrans est dans le [README principal](../README.md#ce-que-fait-lapplication-android).
+
 Menu latéral avec un écran par fonction :
 
 - **Tableau de bord** : résumé de tout le module (batterie, GPS, 4G, animation, appel en cours).
@@ -24,10 +26,9 @@ Le protocole est décrit dans [`docs/protocole_ble.md`](../docs/protocole_ble.md
 
 ## Installer l'application
 
-Sans rien installer sur le PC : à chaque modification du dossier `android/`, GitHub compile l'APK.
-1. Onglet **Actions** du dépôt → dernier passage de « Application Android ».
-2. Télécharger l'artefact **MotoESP32-apk** (fichier zip contenant `app-debug.apk`).
-3. Copier l'APK sur le téléphone et l'ouvrir (autoriser l'installation d'applications inconnues).
+Sans rien installer sur le PC : à chaque modification du dossier `android/`, GitHub compile l'APK et le met à ce lien direct :
+[MotoESP32.apk](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/appli-test/MotoESP32.apk).
+Copier l'APK sur le téléphone et l'ouvrir (autoriser l'installation d'applications inconnues).
 
 Avec Android Studio : ouvrir le dossier `android/`, brancher le téléphone, bouton ▶.
 En ligne de commande : `cd android && ./gradlew assembleDebug`.
