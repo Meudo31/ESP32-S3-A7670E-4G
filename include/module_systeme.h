@@ -35,6 +35,11 @@ const TacheSurveillee& tacheSurveillee(int numero);
 // Raison du dernier redémarrage, en français (« Mise sous tension », « Plantage »...).
 const char* raisonDuDernierRedemarrage();
 
+// Résumé du dernier plantage enregistré (tâche fautive, adresses du programme), "" s'il n'y en a pas.
+const String& rapportDePlantage();
+// {"t":"plantage","txt":"..."} pour l'application.
+void decrireLeDernierPlantage(JsonDocument& document);
+
 // Nombre de démarrages depuis la première mise en service (mémorisé en flash).
 uint32_t nombreDeDemarrages();
 
@@ -44,6 +49,14 @@ void decrireLeProcesseur(JsonDocument& document);
 void decrireLesMemoires(JsonDocument& document);
 
 // Lance la tâche de surveillance de la mémoire et des piles.
+// File d'attente FreeRTOS dont le contenu est rangé dans la PSRAM (8 Mo) plutôt que dans la RAM
+// interne (≈ 300 Ko, partagée par le Bluetooth et le Wi-Fi). Repli en RAM interne si la PSRAM manque.
+QueueHandle_t creerUneFileEnPSRAM(UBaseType_t nombreDElements, UBaseType_t tailleDUnElement);
+
+// RAM interne libre et plus grand bloc libre, en octets.
+size_t memoireInterneLibre();
+size_t plusGrandBlocInterne();
+
 bool demarrerModuleSysteme();
 
 #endif // MODULE_SYSTEME_H

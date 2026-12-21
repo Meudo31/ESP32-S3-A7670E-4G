@@ -11,6 +11,7 @@
 #include "module_appels.h"
 #include "module_batterie.h"
 #include "module_camera.h"
+#include "module_canbus.h"
 #include "module_carte.h"
 #include "module_carte_sd.h"
 #include "module_explorateur_fichiers.h"
@@ -23,7 +24,10 @@
 #include "module_reseau_4g.h"
 #include "module_sms.h"
 #include "module_systeme.h"
+#include "module_wifi.h"
+#include "module_synchro.h"
 #include "module_alertes_sms.h"
+#include "module_page_web.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -58,6 +62,10 @@ volatile bool     parametresAVerifier = false;     // le téléphone vient de ch
 volatile bool     deconnexionANoter = false;
 volatile uint8_t  raisonDeLaDerniereDeconnexion = 0;
 uint32_t          debutDeLaConnexion = 0;
+// Chiffrement demandé par le module un peu APRÈS la connexion (voir onConnect).
+volatile uint32_t chiffrementADemanderAMs = 0;
+volatile bool     chiffrementDemande      = false;
+volatile uint16_t mtuNegocie              = 23;
 uint32_t          nombreDeDeconnexions = 0;
 const int         TAILLE_DE_L_HISTORIQUE = 4;
 String            historiqueDesDeconnexions[TAILLE_DE_L_HISTORIQUE];
@@ -83,6 +91,8 @@ const uint32_t PERIODE_LENTE      = 15000;   // néopixels, carte SD, SIM, appel
 // ─────────────────────────────── Envoi de notifications ───────────────────────────────
 
 const uint32_t PAUSE_ENTRE_DEUX_NOTIFICATIONS_MS = 8;
+
+bool bluetoothAuthentifie() { return telephoneConnecte && telephoneAuthentifie; }
 
 void notifier(BLECharacteristic* caracteristique, const uint8_t* octets, size_t taille) {
     if (!telephoneConnecte || !telephoneAuthentifie || caracteristique == nullptr) return;
@@ -111,7 +121,14 @@ void envoyerLaCarteSIM() {
     decrireLaCarteSIMEtLeModem(d);
     d["alerte_num"] = numeroDesAlertes();
     d["alertes"]    = alertesActives() ? 1 : 0;
+    d["al_dem"]     = uneAlerteEstActive(TypeDAlerte::DEMARRAGE) ? 1 : 0;
+    d["al_pos"]     = uneAlerteEstActive(TypeDAlerte::POSITION) ? 1 : 0;
+    d["al_dep"]     = uneAlerteEstActive(TypeDAlerte::DEPLACEMENT) ? 1 : 0;
     envoyerUnDocument(d);
+}
+void envoyerLaSynchro() {
+    JsonDocument d; decrireLaSynchronisation(d); envoyerUnDocument(d);
+    JsonDocument t; decrireLeTestDuWifi(t);      envoyerUnDocument(t);
 }
 void envoyerLesNeopixels()   { JsonDocument d; decrireLesNeopixels(d);        envoyerUnDocument(d); }
 void envoyerLAppelEnCours()  { JsonDocument d; decrireLAppelEnCours(d);       envoyerUnDocument(d); }
@@ -119,6 +136,7 @@ void envoyerLeProcesseur() {
     JsonDocument d;
     decrireLeProcesseur(d);
     envoyerUnDocument(d);
+#if LIAISON_BLUETOOTH
     // La liaison Bluetooth vue par le module, dans un message à part (le message « sys » est déjà long).
     JsonDocument liaison;
     liaison["t"]    = "ble";
@@ -129,8 +147,50 @@ void envoyerLeProcesseur() {
     JsonArray historique = liaison["hist"].to<JsonArray>();
     for (const String& ligne : historiqueDesDeconnexions) if (ligne.length() > 0) historique.add(ligne);
     envoyerUnDocument(liaison);
+#endif
+    JsonDocument plantage;
+    decrireLeDernierPlantage(plantage);
+    envoyerUnDocument(plantage);
 }
 void envoyerLesMemoires()    { JsonDocument d; decrireLesMemoires(d);         envoyerUnDocument(d); }
+void envoyerLeBusCAN()       { JsonDocument d; decrireLeBusCAN(d);            envoyerUnDocument(d); }
+
+// Trames CAN vues, par paquets de 8 : {"t":"can_ids","debut":1,"fin":0,"l":[["18FEF100",1,8,1234,"0102...",3],...]}
+// Chaque trame : identifiant (hexa), 29 bits (0/1), longueur, compteur, données (hexa), âge en secondes.
+void envoyerLesTramesCAN() {
+    const int nombre = nombreDeTramesCANVues();
+    if (nombre == 0) {
+        JsonDocument d;
+        d["t"] = "can_ids"; d["debut"] = 1; d["fin"] = 1; d["l"].to<JsonArray>();
+        envoyerUnDocument(d);
+        return;
+    }
+    for (int premiere = 0; premiere < nombre; premiere += 8) {
+        JsonDocument d;
+        d["t"]     = "can_ids";
+        d["debut"] = premiere == 0 ? 1 : 0;
+        d["fin"]   = premiere + 8 >= nombre ? 1 : 0;
+        JsonArray liste = d["l"].to<JsonArray>();
+        for (int numero = premiere; numero < min(premiere + 8, nombre); numero++) {
+            TrameCANVue t;
+            if (!trameCANVue(numero, t)) break;
+            char id[12], donnees[17];
+            snprintf(id, sizeof(id), t.etendue ? "%08lX" : "%03lX", (unsigned long)t.identifiant);
+            for (int i = 0; i < min<int>(t.longueur, 8); i++) snprintf(donnees + 2 * i, 3, "%02X", t.donnees[i]);
+            donnees[2 * min<int>(t.longueur, 8)] = '\0';
+            JsonArray ligne = liste.add<JsonArray>();
+            ligne.add(id);
+            ligne.add(t.etendue ? 1 : 0);
+            ligne.add(t.longueur);
+            ligne.add(t.compteur);
+            ligne.add(donnees);
+            ligne.add((millis() - t.derniereFoisMs) / 1000);
+        }
+        envoyerUnDocument(d);
+        vTaskDelay(pdMS_TO_TICKS(30));   // laisse partir la notification
+    }
+}
+void envoyerLesReglagesDeLaCamera() { JsonDocument d; decrireLesReglagesDeLaCamera(d); envoyerUnDocument(d); }
 
 void envoyerLaCarteEtLaCarteSD() {
     const InformationsCarteSD sd = informationsDeLaCarteSD();
@@ -180,6 +240,9 @@ void envoyerToutLEtat() {
     envoyerLaCarteSIM();
     envoyerLesNeopixels();
     envoyerLAppelEnCours();
+    envoyerLeBusCAN();
+    envoyerLesReglagesDeLaCamera();
+    envoyerLaSynchro();
 }
 
 // ─────────────────────────────── Commandes ───────────────────────────────
@@ -233,6 +296,29 @@ void commandePhoto(const char* nom, const ArgumentsDeCommande&) {
     repondreALAppli(nom, demandee, demandee ? "Photo demandée" : "Caméra non démarrée");
 }
 
+void commandeReglagesDeLaCamera(const char* nom, const ArgumentsDeCommande&) {
+    envoyerLesReglagesDeLaCamera();
+    repondreALAppli(nom, true, "Réglages envoyés");
+}
+
+// CAMERA_REGLER nom|valeur, ex. « CAMERA_REGLER lum|1 ». Le réglage est gardé dans la mémoire permanente.
+void commandeReglerLaCamera(const char* nom, const ArgumentsDeCommande& arguments) {
+    String explication;
+    String valeur = arguments.second;
+    valeur.trim();
+    if (arguments.premier.length() == 0 || valeur.length() == 0) {
+        repondreALAppli(nom, false, "Usage : CAMERA_REGLER nom|valeur");
+        return;
+    }
+    const bool reussi = reglerLaCamera(arguments.premier.c_str(), valeur.toInt(), explication);
+    repondreALAppli(nom, reussi, explication.c_str());
+}
+
+void commandeReglagesParDefautDeLaCamera(const char* nom, const ArgumentsDeCommande&) {
+    remettreLesReglagesDeLaCameraParDefaut();
+    repondreALAppli(nom, true, "Réglages de la caméra remis par défaut");
+}
+
 void commandeGPS(const char* nom, const ArgumentsDeCommande&) {
     actualiserLaPositionGPS();
     repondreALAppli(nom, true, "Position demandée");
@@ -249,25 +335,9 @@ void commandeEnvoyerUnSMS(const char* nom, const ArgumentsDeCommande& arguments)
     repondreALAppli(nom, accepte, accepte ? "SMS en cours d'envoi" : "Numéro ou texte vide, ou file pleine");
 }
 
-// Chaque SMS part dans un message : {"t":"sms","i":3,"de":"+336...","date":"...","txt":"...","lu":1}
+// La liste est lue et envoyée par la tâche SMS (la lecture peut durer plusieurs secondes).
 void commandeListerLesSMS(const char* nom, const ArgumentsDeCommande&) {
-    int nombre = 0;
-    JsonDocument debut;
-    debut["t"] = "sms_liste_debut";
-    envoyerUnDocument(debut);
-    const bool reussi = listerLesSMS([&](const MessageSMS& sms) {
-        JsonDocument d;
-        d["t"]    = "sms";
-        d["i"]    = sms.numeroDansLaSim;
-        d["de"]   = sms.expediteur;
-        d["date"] = sms.date;
-        d["txt"]  = sms.texte;
-        d["lu"]   = sms.lu ? 1 : 0;
-        envoyerUnDocument(d);
-        nombre++;
-        vTaskDelay(pdMS_TO_TICKS(10));
-    });
-    repondreALAppli(nom, reussi, reussi ? (String(nombre) + " SMS").c_str() : "Le modem ne répond pas");
+    if (!demanderLaListeDesSMS()) repondreALAppli(nom, false, "Module SMS occupé, réessayer");
 }
 
 void commandeSupprimerUnSMS(const char* nom, const ArgumentsDeCommande& arguments) {
@@ -277,7 +347,7 @@ void commandeSupprimerUnSMS(const char* nom, const ArgumentsDeCommande& argument
 
 void commandeAppeler(const char* nom, const ArgumentsDeCommande& arguments) {
     const bool lance = appeler(arguments.premier);
-    repondreALAppli(nom, lance, lance ? "Appel en cours" : "Numéro vide ou modem sans voix");
+    repondreALAppli(nom, lance, lance ? "Appel en cours" : "Numéro vide");
 }
 
 void commandeDecrocher(const char* nom, const ArgumentsDeCommande&) {
@@ -288,6 +358,32 @@ void commandeDecrocher(const char* nom, const ArgumentsDeCommande&) {
 void commandeRaccrocher(const char* nom, const ArgumentsDeCommande&) {
     raccrocher();
     repondreALAppli(nom, true, "Raccroché");
+}
+
+void commandeGainDuMicro(const char* nom, const ArgumentsDeCommande& arguments) {
+    const bool reussi = reglerLeGainDuMicro(arguments.premier.toInt());
+    repondreALAppli(nom, reussi, reussi ? "Gain du micro réglé" : "Gain de 0 à 8");
+}
+
+void commandeCouperLeMicro(const char* nom, const ArgumentsDeCommande& arguments) {
+    const bool coupe = arguments.premier == "1";
+    couperLeMicro(coupe);
+    repondreALAppli(nom, true, coupe ? "Micro coupé" : "Micro ouvert");
+}
+
+void commandeTesterLeMicro(const char*, const ArgumentsDeCommande&) {
+    testerLeMicroDuModule();   // réponse MICRO_TEST dans quelques secondes
+}
+
+void commandeDecrochageAutomatique(const char* nom, const ArgumentsDeCommande& arguments) {
+    const bool actif = arguments.premier == "1";
+    activerLeDecrochageAutomatique(actif);
+    repondreALAppli(nom, true, actif ? "Décrochage automatique du numéro des alertes activé" : "Décrochage automatique coupé");
+}
+
+void commandeToucheDTMF(const char* nom, const ArgumentsDeCommande& arguments) {
+    const bool reussi = envoyerUneToucheDTMF(arguments.premier);
+    if (!reussi) repondreALAppli(nom, false, "Pas en communication, ou touche invalide");
 }
 
 void commandeVolume(const char* nom, const ArgumentsDeCommande& arguments) {
@@ -320,9 +416,107 @@ void commandeActiverLesAlertes(const char* nom, const ArgumentsDeCommande& argum
     envoyerLaCarteSIM();
 }
 
+// ALERTES_TYPE demarrage|1 (ou position, deplacement ; 0 = coupée) : coupe ou active un seul genre d'alerte.
+void commandeChoisirUnTypeDAlerte(const char* nom, const ArgumentsDeCommande& arguments) {
+    String type = arguments.premier;
+    type.toLowerCase();
+    TypeDAlerte choix;
+    if (type == "demarrage") choix = TypeDAlerte::DEMARRAGE;
+    else if (type == "position") choix = TypeDAlerte::POSITION;
+    else if (type == "deplacement") choix = TypeDAlerte::DEPLACEMENT;
+    else { repondreALAppli(nom, false, "Type : demarrage, position ou deplacement"); return; }
+    const bool active = arguments.second.toInt() != 0;
+    activerUneAlerte(choix, active);
+    repondreALAppli(nom, true, (String("Alerte ") + type + " " + (active ? "activée" : "coupée")).c_str());
+    envoyerLaCarteSIM();
+}
+
 void commandeTesterLesAlertes(const char* nom, const ArgumentsDeCommande&) {
     const bool reussi = envoyerUneAlerteDeTest();
     repondreALAppli(nom, reussi, reussi ? "SMS de test demandé" : "Aucun numéro enregistré");
+}
+
+void commandeVitesseCAN(const char* nom, const ArgumentsDeCommande& arguments) {
+    const int kbits = arguments.premier.toInt();
+    const bool accepte = choisirLaVitesseDuBusCAN(kbits);
+    repondreALAppli(nom, accepte, accepte ? (kbits == 0 ? "Recherche automatique de la vitesse" : "Vitesse du bus CAN réglée")
+                                          : "Vitesse : 0 (auto), 125, 250, 500 ou 1000");
+    envoyerLeBusCAN();
+}
+
+void commandeEnregistrementCAN(const char* nom, const ArgumentsDeCommande& arguments) {
+    activerLEnregistrementCAN(arguments.premier.toInt() != 0);
+    repondreALAppli(nom, true, enregistrementCANActif() ? "Enregistrement des trames activé" : "Enregistrement des trames coupé");
+    envoyerLeBusCAN();
+}
+
+void commandeTramesCAN(const char*, const ArgumentsDeCommande&) { envoyerLesTramesCAN(); }
+
+void commandeEffacerCAN(const char* nom, const ArgumentsDeCommande&) {
+    effacerLesTramesCANVues();
+    repondreALAppli(nom, true, "Liste des trames et codes défaut effacés");
+}
+
+void commandeOuvrirLeWifi(const char* nom, const ArgumentsDeCommande&) {
+    String reseau, motDePasse, adresse;
+    if (ouvrirLeWifi(reseau, motDePasse, adresse)) repondreALAppli(nom, true, (reseau + "|" + motDePasse + "|" + adresse).c_str());
+    else                                            repondreALAppli(nom, false, "Wi-Fi impossible à ouvrir");
+}
+
+// ─── Synchronisation au Wi-Fi de la maison (module_synchro) ───
+// Un mot de passe ou une clé vide garde l'ancien (l'appli ne les connaît pas).
+void commandeSynchroWifi(const char* nom, const ArgumentsDeCommande& a) {
+    choisirLeWifiDeLaMaison(a.premier, a.second);
+    repondreALAppli(nom, true, a.premier.length() ? "Wi-Fi de la maison enregistré, test en cours…" : "Wi-Fi de la maison oublié");
+    envoyerLaSynchro();
+    if (a.premier.length()) testerLeWifiDeLaMaison();
+}
+void commandeSynchroServeur(const char* nom, const ArgumentsDeCommande& a) {
+    if (a.premier.length() && !a.premier.startsWith("http://") && !a.premier.startsWith("https://")) {
+        repondreALAppli(nom, false, "L'adresse doit commencer par https:// (ou http:// à la maison)");
+        return;
+    }
+    choisirLeServeurDeDonnees(a.premier, a.second);
+    repondreALAppli(nom, true, a.premier.length() ? "Base de données enregistrée" : "Base de données oubliée");
+    envoyerLaSynchro();
+}
+void commandeSynchroGoogle(const char* nom, const ArgumentsDeCommande& a) {
+    choisirLeClientGoogle(a.premier, a.second);
+    repondreALAppli(nom, true, a.premier.length() ? "Client Google enregistré" : "Client Google oublié");
+    envoyerLaSynchro();
+}
+void commandeSynchroJetonGoogle(const char* nom, const ArgumentsDeCommande& a) {
+    choisirLeJetonGoogle(a.tout);
+    repondreALAppli(nom, true, a.tout.length() ? "Jeton Google enregistré, test en cours…" : "Jeton Google oublié");
+    envoyerLaSynchro();
+    if (a.tout.length()) testerLeWifiDeLaMaison();
+}
+void commandeSynchroActive(const char* nom, const ArgumentsDeCommande& a) {
+    activerLaSynchronisation(a.premier.toInt() != 0);
+    repondreALAppli(nom, true, a.premier.toInt() ? "Synchronisation automatique activée" : "Synchronisation automatique coupée");
+    envoyerLaSynchro();
+}
+void commandeSynchroCAN(const char* nom, const ArgumentsDeCommande& a) {
+    choisirLEnvoiDesTramesCAN(a.premier.toInt());
+    repondreALAppli(nom, true, "Destination des trames CAN enregistrée");
+    envoyerLaSynchro();
+}
+void commandeSynchroMaintenant(const char* nom, const ArgumentsDeCommande&) {
+    synchroniserMaintenant();
+    repondreALAppli(nom, true, "Recherche du Wi-Fi de la maison…");
+}
+void commandeSynchroTester(const char* nom, const ArgumentsDeCommande&) {
+    testerLeWifiDeLaMaison();
+    repondreALAppli(nom, true, "Test de la connexion en cours…");
+}
+void commandeSynchroEtat(const char* nom, const ArgumentsDeCommande&) {
+    envoyerLaSynchro();
+    repondreALAppli(nom, true, "État envoyé");
+}
+
+void commandeFermerLeWifi(const char* nom, const ArgumentsDeCommande&) {
+    fermerLeWifi();   // depuis la 0.8.0, le point d'accès reste ouvert : c'est lui qui porte la page web
+    repondreALAppli(nom, true, "Le Wi-Fi du module reste ouvert (page web)");
 }
 
 void commandeSortieAudio(const char* nom, const ArgumentsDeCommande& arguments) {
@@ -420,19 +614,40 @@ const CommandeConnue COMMANDES[] = {
     { "APPELER",             commandeAppeler },
     { "DECROCHER",           commandeDecrocher },
     { "RACCROCHER",          commandeRaccrocher },
+    { "MICRO_GAIN",          commandeGainDuMicro },
+    { "MICRO_MUET",          commandeCouperLeMicro },
+    { "MICRO_TEST",          commandeTesterLeMicro },
+    { "APPEL_AUTO",          commandeDecrochageAutomatique },
+    { "DTMF",                commandeToucheDTMF },
     { "VOLUME",              commandeVolume },
     { "SONS_INSTALLER",      commandeInstallerLesSons },
     { "ANNONCER",            commandeAnnoncer },
     { "SON_TEST",            commandeTesterLeSon },
+    { "WIFI_ON",             commandeOuvrirLeWifi },
     { "ALERTES_NUMERO",      commandeNumeroDesAlertes },
     { "ALERTES",             commandeActiverLesAlertes },
+    { "ALERTES_TYPE",        commandeChoisirUnTypeDAlerte },
     { "ALERTES_TEST",        commandeTesterLesAlertes },
+    { "WIFI_OFF",            commandeFermerLeWifi },
+    { "SYNCHRO_WIFI",        commandeSynchroWifi },
+    { "SYNCHRO_SERVEUR",     commandeSynchroServeur },
+    { "SYNCHRO_GOOGLE",      commandeSynchroGoogle },
+    { "SYNCHRO_GOOGLE_JETON", commandeSynchroJetonGoogle },
+    { "SYNCHRO",             commandeSynchroActive },
+    { "SYNCHRO_CAN",         commandeSynchroCAN },
+    { "SYNCHRO_MAINTENANT",  commandeSynchroMaintenant },
+    { "SYNCHRO_ETAT",        commandeSynchroEtat },
+    { "SYNCHRO_TESTER",      commandeSynchroTester },
     { "SON_JOUER",           commandeJouerUnSon },
     { "SORTIE_AUDIO",        commandeSortieAudio },
     { "NEO",                 commandeChoisirLAnimation },
     { "NEO_SUIVANTE",        commandeAnimationSuivante },
     { "NEO_LUMINOSITE",      commandeLuminosite },
     { "NEO_ONOFF",           commandeAllumerOuEteindre },
+    { "CAN_VITESSE",         commandeVitesseCAN },
+    { "CAN_ENREGISTRER",     commandeEnregistrementCAN },
+    { "CAN_TRAMES",          commandeTramesCAN },
+    { "CAN_EFFACER",         commandeEffacerCAN },
     { "FICHIERS",            commandeListerUnDossier },
     { "FICHIER_RENOMMER",    commandeRenommer },
     { "FICHIER_DEPLACER",    commandeRenommer },
@@ -444,6 +659,9 @@ const CommandeConnue COMMANDES[] = {
     { "FICHIER_ENVOYER",     commandeRecevoirUnFichier },
     { "FICHIER_ENVOYER_FIN", commandeTerminerLaReception },
     { "FICHIER_ENVOYER_ANNULER", commandeAnnulerLaReception },
+    { "CAMERA_REGLAGES",     commandeReglagesDeLaCamera },
+    { "CAMERA_REGLER",       commandeReglerLaCamera },
+    { "CAMERA_DEFAUT",       commandeReglagesParDefautDeLaCamera },
 };
 
 void executerUneCommande(const char* texte) {
@@ -479,7 +697,22 @@ size_t copierLeTexteEcrit(BLECharacteristic* caracteristique, char* tampon, size
     return taille;
 }
 
+bool telephoneDejaAppaire(const uint8_t* adresse) {
+    int nombre = esp_ble_get_bond_device_num();
+    if (nombre <= 0) return false;
+    if (nombre > 15) nombre = 15;
+    esp_ble_bond_dev_t liste[15];
+    if (esp_ble_get_bond_device_list(&nombre, liste) != ESP_OK) return false;
+    for (int i = 0; i < nombre; i++) {
+        if (memcmp(liste[i].bd_addr, adresse, sizeof(esp_bd_addr_t)) == 0) return true;
+    }
+    return false;
+}
+
 class RappelsDuServeur : public BLEServerCallbacks {
+    void onMtuChanged(BLEServer*, esp_ble_gatts_cb_param_t* parametres) override {
+        mtuNegocie = parametres->mtu.mtu;
+    }
     void onConnect(BLEServer*, esp_ble_gatts_cb_param_t* parametres) override {
         telephoneConnecte      = true;
         telephoneAuthentifie   = false;
@@ -495,8 +728,14 @@ class RappelsDuServeur : public BLEServerCallbacks {
         // Les paramètres tolérants (coupure après 20 s) ne sont PAS demandés ici : au même moment le téléphone
         // règle lui-même la liaison et le chiffrement démarre ; deux procédures croisées font couper la liaison
         // 40 s plus tard (raison 0x22). surveillerLaLiaison() les demande une fois la liaison bien installée.
-        // Demande le chiffrement : le téléphone affiche la saisie du code PIN s'il n'est pas encore appairé.
-        esp_ble_set_encryption(parametres->connect.remote_bda, ESP_BLE_SEC_ENCRYPT_MITM);
+        // Le chiffrement n'est plus demandé tout de suite : au même moment, le téléphone négocie le MTU et,
+        // s'il est déjà appairé, démarre lui-même le chiffrement. Les deux demandes croisées donnaient
+        // « earlier enc was not done », un MTU resté à 23 (tous les messages « trop longs ») puis une coupure
+        // 0x22 au bout de 40 s (log de Meudo du 20/11/2026). surveillerLaLiaison() le demande plus tard
+        // si le téléphone ne l'a pas fait : 1,5 s pour un téléphone inconnu (saisie du code PIN), 6 s sinon.
+        mtuNegocie              = 23;
+        chiffrementDemande      = false;
+        chiffrementADemanderAMs = millis() + (telephoneDejaAppaire(parametres->connect.remote_bda) ? 6000 : 1500);
         Serial.println("[APPLI] Téléphone connecté, authentification...");
     }
     void onDisconnect(BLEServer*, esp_ble_gatts_cb_param_t* parametres) override {
@@ -619,6 +858,17 @@ void surveillerLaLiaison() {
     }
     if (!telephoneConnecte) return;
 
+    if (!telephoneAuthentifie && !chiffrementDemande && (int32_t)(millis() - chiffrementADemanderAMs) >= 0) {
+        chiffrementDemande = true;
+        esp_ble_set_encryption(adresseDuTelephone, ESP_BLE_SEC_ENCRYPT_MITM);
+    }
+    static uint16_t mtuAnnonce = 0;
+    if (telephoneAuthentifie && mtuNegocie != mtuAnnonce && millis() - debutDeLaConnexion >= 3 * UNE_SECONDE_MS) {
+        mtuAnnonce = mtuNegocie;
+        ecrireDansLeJournal("[APPLI] MTU : %u octets%s.", (unsigned)mtuNegocie,
+                            mtuNegocie <= 23 ? " (trop petit : l'appli doit le renégocier)" : "");
+    }
+
     if (millis() - derniereMesure >= 5 * UNE_SECONDE_MS) {
         derniereMesure = millis();
         esp_ble_gap_read_rssi(adresseDuTelephone);
@@ -696,7 +946,9 @@ void tacheAppli(void*) {
 
     for (;;) {
         while (xQueueReceive(fileDesCommandes, &commande, 0) == pdPASS) executerUneCommande(commande.texte);
+#if LIAISON_BLUETOOTH
         surveillerLaLiaison();
+#endif
 
         const bool authentifie = appliConnectee();
         if (authentifie && !etaitAuthentifie) {
@@ -704,18 +956,24 @@ void tacheAppli(void*) {
             envoyerToutLEtat();
         }
         etaitAuthentifie = authentifie;
+        // La page web vient d'être (re)chargée : elle demande tout l'état d'un coup.
+        if (pageWebAReinitialiser()) envoyerToutLEtat();
 
+#if LIAISON_BLUETOOTH
         // Sans téléphone connecté, on relance l'annonce Bluetooth toutes les 30 s par sécurité :
         // le module reste toujours visible pour que l'appli puisse se reconnecter toute seule.
         if (!telephoneConnecte && millis() - derniereRelanceDeLAnnonce >= 30 * UNE_SECONDE_MS) {
             derniereRelanceDeLAnnonce = millis();
             BLEDevice::startAdvertising();
         }
+#else
+        (void)derniereRelanceDeLAnnonce;
+#endif
 
         // Pendant une mise à jour ou un envoi de fichier, on laisse toute la liaison au transfert.
         if (authentifie && !miseAJourEnCours() && !receptionDUnFichierEnCours()) {
             const uint32_t maintenant = millis();
-            if (maintenant - dernierGPS       >= PERIODE_GPS)      { dernierGPS = maintenant;       envoyerLaPositionGPS(); }
+            if (maintenant - dernierGPS       >= PERIODE_GPS)      { dernierGPS = maintenant;       envoyerLaPositionGPS(); envoyerLeBusCAN(); }
             if (maintenant - derniereBatterie >= PERIODE_BATTERIE) { derniereBatterie = maintenant; envoyerLaBatterie(); }
             if (maintenant - dernierReseau    >= PERIODE_RESEAU)   { dernierReseau = maintenant;    envoyerLeReseau(); }
             if (maintenant - dernierSysteme   >= PERIODE_SYSTEME)  { dernierSysteme = maintenant;   envoyerLesMemoires(); envoyerLeProcesseur(); }
@@ -726,7 +984,7 @@ void tacheAppli(void*) {
                 envoyerLaCarteSIM();
                 envoyerLAppelEnCours();
             }
-            for (int numero = 0; numero < 5 && xQueueReceive(fileDuJournal, &ligne, 0) == pdPASS; numero++) {
+            for (int numero = 0; numero < 5 && bluetoothAuthentifie() && xQueueReceive(fileDuJournal, &ligne, 0) == pdPASS; numero++) {
                 notifierUnTexte(caracJournal, ligne.texte);
                 vTaskDelay(pdMS_TO_TICKS(5));
             }
@@ -739,14 +997,29 @@ void tacheAppli(void*) {
 
 // ─────────────────────────────── API publique ───────────────────────────────
 
-bool appliConnectee() { return telephoneConnecte && telephoneAuthentifie; }
+bool appliConnectee() { return bluetoothAuthentifie() || pageWebConnectee(); }
+
+bool commandeRecueDeLaPageWeb(const char* texte) {
+    if (fileDesCommandes == nullptr || texte == nullptr || texte[0] == '\0') return false;
+    CommandeRecue* commande = (CommandeRecue*)malloc(sizeof(CommandeRecue));
+    if (commande == nullptr) return false;
+    strlcpy(commande->texte, texte, sizeof(commande->texte));
+    const bool acceptee = xQueueSend(fileDesCommandes, commande, pdMS_TO_TICKS(200)) == pdPASS;
+    free(commande);
+    return acceptee;
+}
 
 void publierUnEvenementVersLAppli(JsonDocument& message) {
-    if (!appliConnectee()) return;
+    deposerPourLaPageWeb(message);   // ne fait rien si aucune page n'est ouverte
+    if (!bluetoothAuthentifie()) return;
     char texte[TAILLE_MAXIMUM_D_UN_MESSAGE];
     const size_t taille = serializeJson(message, texte, sizeof(texte));
     if (taille > tailleMaximumDUneNotification()) {
-        Serial.printf("[APPLI] Message « %s » trop long (%u octets) : non envoyé.\n", message["t"].as<const char*>(), (unsigned)taille);
+        static uint32_t dernierAvertissement = 0;   // une ligne toutes les 10 s au plus (sinon le port série déborde)
+        if (millis() - dernierAvertissement < 10 * UNE_SECONDE_MS) return;
+        dernierAvertissement = millis();
+        Serial.printf("[APPLI] Message « %s » trop long (%u octets, MTU %u) : non envoyé.\n",
+                      message["t"].as<const char*>(), (unsigned)taille, (unsigned)(tailleMaximumDUneNotification() + 3));
         return;
     }
     notifier(caracDonnees, (const uint8_t*)texte, taille);
@@ -758,13 +1031,16 @@ void repondreALAppli(const char* commande, bool reussi, const char* message) {
     reponse["cmd"] = commande;
     reponse["ok"]  = reussi;
     reponse["msg"] = message;
+    deposerPourLaPageWeb(reponse);
+    if (!bluetoothAuthentifie()) return;
     char texte[TAILLE_MAXIMUM_D_UN_MESSAGE];
     const size_t taille = serializeJson(reponse, texte, sizeof(texte));
     notifier(caracReponse, (const uint8_t*)texte, min(taille, tailleMaximumDUneNotification()));
 }
 
 void transmettreUneLigneDuJournalALAppli(const char* ligne) {
-    if (fileDuJournal == nullptr || !appliConnectee() || !journalDemande || miseAJourEnCours() || receptionDUnFichierEnCours()) return;
+    deposerUneLigneDuJournalPourLaPageWeb(ligne);
+    if (fileDuJournal == nullptr || !bluetoothAuthentifie() || !journalDemande || miseAJourEnCours() || receptionDUnFichierEnCours()) return;
     LigneDuJournalPourLAppli copie;
     strlcpy(copie.texte, ligne, sizeof(copie.texte));
     xQueueSend(fileDuJournal, &copie, 0);   // file pleine : la ligne reste sur la carte SD et le port série
@@ -776,17 +1052,21 @@ void envoyerDesOctetsALAppli(const uint8_t* octets, size_t taille) { notifier(ca
 
 size_t tailleMaximumDUneNotification() {
     uint16_t mtu = 23;
-    if (serveur != nullptr && telephoneConnecte) mtu = serveur->getPeerMTU(identifiantDeConnexion);
+    if (serveur != nullptr && telephoneConnecte) mtu = max((uint16_t)serveur->getPeerMTU(identifiantDeConnexion), (uint16_t)mtuNegocie);
     if (mtu < 23) mtu = 23;
     return min((size_t)(mtu - 3), (size_t)500);
 }
 
 bool demarrerModuleAppli() {
     verrouDesNotifications = xSemaphoreCreateMutex();
-    fileDesCommandes       = xQueueCreate(8, sizeof(CommandeRecue));
-    fileDuJournal          = xQueueCreate(20, sizeof(LigneDuJournalPourLAppli));
+    fileDesCommandes       = creerUneFileEnPSRAM(8, sizeof(CommandeRecue));
+    fileDuJournal          = creerUneFileEnPSRAM(20, sizeof(LigneDuJournalPourLAppli));
     if (verrouDesNotifications == nullptr || fileDesCommandes == nullptr || fileDuJournal == nullptr) return false;
+#if LIAISON_BLUETOOTH
     preparerLeBluetooth();
     ecrireDansLeJournal("[APPLI] Bluetooth actif : « %s ».", NOM_BLUETOOTH_DU_MODULE);
-    return creerTacheSurveillee(tacheAppli, "Appli BLE", 8192, PRIORITE_BASSE, COEUR_COMMUNICATIONS);
+#else
+    ecrireDansLeJournal("[APPLI] Bluetooth coupé (LIAISON_BLUETOOTH = 0) : tout passe par la page web.");
+#endif
+    return creerTacheSurveillee(tacheAppli, "Appli", 8192, PRIORITE_BASSE, COEUR_COMMUNICATIONS);
 }

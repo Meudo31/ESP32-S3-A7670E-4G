@@ -3,6 +3,7 @@
 #include "module_journal.h"
 #include "module_neopixels.h"
 #include "module_systeme.h"
+#include "module_wifi.h"
 
 namespace {
 
@@ -10,6 +11,7 @@ TaskHandle_t tacheDuBouton = nullptr;
 
 const uint32_t DUREE_ANTI_REBOND_MS = 40;
 const uint32_t DUREE_D_UN_APPUI_LONG_MS = 1500;
+const uint32_t DUREE_POUR_REMETTRE_LE_MOT_DE_PASSE_MS = 10000;   // mot de passe du Wi-Fi oublié
 
 bool boutonEnfonce() { return digitalRead(BROCHE_BOUTON_ANIMATIONS) == LOW; }   // le bouton relie la broche à la masse
 
@@ -27,10 +29,17 @@ void tacheBouton(void*) {
 
         const uint32_t debutDeLAppui = millis();
         bool appuiLongDejaTraite = false;
+        bool motDePasseRemis = false;
         while (boutonEnfonce()) {
             if (!appuiLongDejaTraite && millis() - debutDeLAppui >= DUREE_D_UN_APPUI_LONG_MS) {
                 appuiLongDejaTraite = true;
                 allumerOuEteindreLesNeopixels();
+            }
+            // Bouton tenu 10 s : le mot de passe du Wi-Fi revient à 12345678 (la page redemandera d'en choisir un).
+            if (!motDePasseRemis && millis() - debutDeLAppui >= DUREE_POUR_REMETTRE_LE_MOT_DE_PASSE_MS) {
+                motDePasseRemis = true;
+                allumerOuEteindreLesNeopixels();   // remet les LED dans l'état d'avant l'appui
+                remettreLeMotDePasseDuWifiParDefaut();
             }
             vTaskDelay(pdMS_TO_TICKS(10));
         }

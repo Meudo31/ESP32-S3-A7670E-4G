@@ -101,6 +101,10 @@ sealed interface EtatOta {
  * Les permissions Bluetooth sont demandées par MainActivity avant tout appel.
  */
 @SuppressLint("MissingPermission")
+/** En dessous de cette taille, le Bluetooth suffit (se connecter au Wi-Fi prend quelques secondes). */
+private const val SEUIL_POUR_LE_WIFI = 0L   // tous les transferts de fichiers passent par le Wi-Fi (demande de Meudo, 20/11/2026)
+private const val ESSAIS_DE_MISE_A_JOUR = 3
+
 class MotoBleClient(private val context: Context, private val scope: CoroutineScope) {
 
     private val adaptateur: BluetoothAdapter? =
@@ -142,6 +146,13 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
 
     private val _ota = MutableStateFlow<EtatOta>(EtatOta.Inactif)
     val ota: StateFlow<EtatOta> = _ota.asStateFlow()
+
+    // ─── Wi-Fi du module pour les gros transferts (le Bluetooth reste la liaison principale) ───
+    private val wifi = TransfertWifi(context)
+    private val reglages = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
+    private val _wifiAutorise = MutableStateFlow(reglages.getBoolean("wifi", true))
+    val wifiAutorise: StateFlow<Boolean> = _wifiAutorise.asStateFlow()
+    val wifiPossible: Boolean get() = wifi.disponible
 
     val bluetoothActif: Boolean get() = adaptateur?.isEnabled == true
 
@@ -343,6 +354,13 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
                 return
             }
         }
+        // MTU resté à 23 (négociation perdue pendant le chiffrement) : le module ne pourrait envoyer aucun
+        // message (tous « trop longs »). On le redemande une fois la liaison chiffrée.
+        if (mtu <= 23) {
+            attenteMtu = CompletableDeferred()
+            if (g.requestMtu(517)) withTimeoutOrNull(5_000) { attenteMtu?.await() }
+            ajouterAuJournal(if (mtu > 23) "MTU renégocié : $mtu octets." else "MTU toujours à 23 : le module enverra peu de données.")
+        }
         _etat.value = EtatConnexion.Connecte
         reconnexion?.cancel()
         tentativesDeReconnexion = 0
@@ -447,12 +465,17 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
         if (_etat.value is EtatConnexion.Reconnexion) return
         scope.launch {
             if (!ecrire(Protocole.COMMANDE, commande.toByteArray(Charsets.UTF_8))) {
-                _reponses.tryEmit(ReponseCommande(commande, false, "Envoi impossible"))
+                _reponses.tryEmit(ReponseCommande(commande.substringBefore(" "), false, "Envoi impossible"))
             }
         }
     }
 
     fun effacerLogs() { _logs.value = emptyList() }
+
+    /** Ajoute une ligne de l'appli elle-même dans le journal affiché. */
+    private fun ajouterAuJournal(texte: String) {
+        _logs.update { (it + "${formatHeure.format(Date())}  [APPLI] $texte").takeLast(500) }
+    }
 
     /** Commande avec arguments séparés par « | » (ex. SMS_ENVOYER +336...|Bonjour). */
     fun envoyerCommande(nom: String, vararg arguments: String) {
@@ -463,42 +486,110 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
 
     /** Envoie un firmware (.bin produit par PlatformIO) au module. */
     fun mettreAJour(firmware: ByteArray) {
-        if (_ota.value is EtatOta.EnCours) return
-        scope.launch { executerMiseAJour(firmware) }
+        // Une seule mise à jour à la fois. L'état passe à « en cours » tout de suite (et pas seulement quand
+        // l'envoi commence) : un deuxième choix de fichier pendant la connexion au Wi-Fi lançait une deuxième
+        // mise à jour en parallèle. Les deux se coupaient le Wi-Fi et se gênaient sur le Bluetooth
+        // (« Refusée : ce n'est pas un firmware ESP32 », envoi à 1 Ko/s).
+        if (_ota.value is EtatOta.EnCours || miseAJourEnCours?.isActive == true) return
+        _ota.value = EtatOta.EnCours(0f, "Préparation…")
+        miseAJourEnCours = scope.launch { executerMiseAJour(firmware) }
     }
+
+    private var miseAJourEnCours: kotlinx.coroutines.Job? = null
 
     fun signalerErreurOta(message: String) { _ota.value = EtatOta.Erreur(message) }
 
     fun reinitialiserOta() { if (_ota.value !is EtatOta.EnCours) _ota.value = EtatOta.Inactif }
 
+    /**
+     * Mise à jour avec reprise automatique : jusqu'à 3 essais. Après un échec, on attend que le module
+     * soit reconnecté ; s'il a redémarré sur un firmware compilé à une autre date, c'est que la mise à jour
+     * a quand même réussi (la réponse s'est perdue pendant son redémarrage) : on ne la renvoie pas.
+     */
     private suspend fun executerMiseAJour(firmware: ByteArray) {
-        fun erreur(message: String) { _ota.value = EtatOta.Erreur(message) }
-
-        if (_etat.value != EtatConnexion.Connecte) return erreur("Module non connecté")
         if (firmware.size < 1024 || firmware[0] != Protocole.OCTET_MAGIQUE_FIRMWARE) {
-            return erreur("Ce fichier n'est pas un firmware ESP32 (prendre firmware.bin dans .pio/build/…)")
+            _ota.value = EtatOta.Erreur("Ce fichier n'est pas un firmware ESP32 (prendre firmware.bin dans .pio/build/…)")
+            return
+        }
+        val compilationAvant = _etatModule.value.systeme?.compilation
+        var probleme: String? = null
+        for (essai in 1..ESSAIS_DE_MISE_A_JOUR) {
+            if (essai > 1) {
+                ajouterAuJournal("Mise à jour : échec ($probleme). Reprise automatique, essai $essai/$ESSAIS_DE_MISE_A_JOUR.")
+                _ota.value = EtatOta.EnCours(0f, "Échec : $probleme\nReprise automatique (essai $essai/$ESSAIS_DE_MISE_A_JOUR)…")
+                if (!attendreLeModule()) { probleme = "module déconnecté"; break }
+                if (firmwareChange(compilationAvant)) { _ota.value = EtatOta.Termine; return }
+            }
+            probleme = unEssaiDeMiseAJour(firmware) ?: run { _ota.value = EtatOta.Termine; return }
+        }
+        if (attendreLeModule() && firmwareChange(compilationAvant)) { _ota.value = EtatOta.Termine; return }
+        _ota.value = EtatOta.Erreur("Échec après $ESSAIS_DE_MISE_A_JOUR essais : $probleme")
+    }
+
+    /** Attend (60 s au plus) que la liaison Bluetooth soit rétablie, puis laisse le module se poser. */
+    private suspend fun attendreLeModule(): Boolean {
+        delay(3_000)
+        val connecte = withTimeoutOrNull(60_000) { _etat.first { it == EtatConnexion.Connecte } } != null
+        if (connecte) delay(2_000)
+        return connecte
+    }
+
+    /** true si le module tourne maintenant sur un autre firmware qu'avant la mise à jour. */
+    private suspend fun firmwareChange(compilationAvant: String?): Boolean {
+        if (compilationAvant.isNullOrEmpty()) return false
+        envoyerCommande("SYSTEME")
+        val apres = withTimeoutOrNull(8_000) {
+            _etatModule.first { val c = it.systeme?.compilation; c != null && c != compilationAvant }
+        }
+        return apres != null
+    }
+
+    /** Un essai complet (Wi-Fi si possible, sinon Bluetooth). Renvoie null si le module a accepté le firmware, sinon la raison. */
+    private suspend fun unEssaiDeMiseAJour(firmware: ByteArray): String? {
+        if (_etat.value != EtatConnexion.Connecte) return ("Module non connecté")
+        if (firmware.size < 1024 || firmware[0] != Protocole.OCTET_MAGIQUE_FIRMWARE) {
+            return ("Ce fichier n'est pas un firmware ESP32 (prendre firmware.bin dans .pio/build/…)")
+        }
+
+        if (wifiUtilisable(firmware.size.toLong())) {
+            _ota.value = EtatOta.EnCours(0f, "Connexion au Wi-Fi du module…")
+            val depart = System.currentTimeMillis()
+            val probleme = preparerLeWifi() ?: wifi.envoyerUnFirmware(firmware) { envoyes ->
+                val secondes = (System.currentTimeMillis() - depart) / 1000.0
+                val debit = if (secondes > 0) envoyes / 1024.0 / secondes else 0.0
+                _ota.value = EtatOta.EnCours(
+                    envoyes.toFloat() / firmware.size,
+                    "Wi-Fi : %d / %d Ko (%.0f Ko/s)".format(envoyes / 1024, firmware.size / 1024, debit),
+                )
+            }
+            if (probleme == null) {
+                libererLeWifi(fermerCoteModule = false)   // le module redémarre sur le nouveau firmware
+                return null
+            }
+            libererLeWifi()
+            ajouterAuJournal("Wi-Fi : $probleme. Mise à jour par Bluetooth.")
         }
 
         _ota.value = EtatOta.EnCours(0f, "Préparation…")
         while (messagesOta.tryReceive().isSuccess) { /* on vide les anciens messages */ }
 
         val md5 = MessageDigest.getInstance("MD5").digest(firmware).joinToString("") { "%02x".format(it) }
-        if (!ecrire(Protocole.OTA_CTRL, "START ${firmware.size} $md5".toByteArray())) return erreur("Envoi impossible")
+        if (!ecrire(Protocole.OTA_CTRL, "START ${firmware.size} $md5".toByteArray())) return ("Envoi impossible")
         val debut = withTimeoutOrNull(15_000) { messagesOta.receive() }
-        if (debut != "OK START") return erreur(debut ?: "Le module ne répond pas")
+        if (debut != "OK START") return (debut ?: "Le module ne répond pas")
 
         gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         val tailleBloc = (mtu - 3).coerceIn(20, 509)
         var envoye = 0
         val depart = System.currentTimeMillis()
         while (envoye < firmware.size) {
-            if (_etat.value != EtatConnexion.Connecte) return erreur("Connexion perdue pendant la mise à jour")
+            if (_etat.value != EtatConnexion.Connecte) return ("Connexion perdue pendant la mise à jour")
             val fin = minOf(envoye + tailleBloc, firmware.size)
             if (!ecrire(Protocole.OTA_DATA, firmware.copyOfRange(envoye, fin))) {
                 ecrire(Protocole.OTA_CTRL, "ABORT".toByteArray())
-                return erreur("Échec d'envoi à ${envoye / 1024} Ko")
+                return ("Échec d'envoi à ${envoye / 1024} Ko")
             }
-            messagesOta.tryReceive().getOrNull()?.let { if (it.startsWith("ERR")) return erreur(it) }
+            messagesOta.tryReceive().getOrNull()?.let { if (it.startsWith("ERR")) return (it) }
             envoye = fin
             val secondes = (System.currentTimeMillis() - depart) / 1000.0
             val debit = if (secondes > 0) envoye / 1024.0 / secondes else 0.0
@@ -509,11 +600,11 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
         }
 
         _ota.value = EtatOta.EnCours(1f, "Vérification…")
-        if (!ecrire(Protocole.OTA_CTRL, "END".toByteArray())) return erreur("Envoi impossible")
+        if (!ecrire(Protocole.OTA_CTRL, "END".toByteArray())) return ("Envoi impossible")
         val finOta = withTimeoutOrNull(20_000) { messagesOta.receive() }
-        if (finOta != "OK END") return erreur(finOta ?: "Le module ne répond pas")
+        if (finOta != "OK END") return (finOta ?: "Le module ne répond pas")
         gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
-        _ota.value = EtatOta.Termine
+        return null
     }
 
     // ─────────────────────────────── Callbacks Android ───────────────────────────────
@@ -571,8 +662,22 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
     private var attenteTelechargement: CompletableDeferred<ByteArray?>? = null
 
     /** Télécharge un fichier de la carte SD. Renvoie son contenu vérifié, ou null en cas d'échec. */
-    suspend fun telecharger(chemin: String): ByteArray? {
+    suspend fun telecharger(chemin: String, taille: Long = 0): ByteArray? {
         if (_telechargement.value is EtatTelechargement.EnCours) return null
+        if (wifiUtilisable(taille)) {
+            _telechargement.value = EtatTelechargement.EnCours(chemin, 0, taille)
+            val probleme = preparerLeWifi()
+            val octets = if (probleme == null) {
+                wifi.telecharger(chemin) { recus, total -> _telechargement.value = EtatTelechargement.EnCours(chemin, recus, total) }
+            } else null
+            libererLeWifi()
+            if (octets != null) {
+                _telechargement.value = EtatTelechargement.Termine(chemin, octets)
+                return octets
+            }
+            ajouterAuJournal("Wi-Fi : ${probleme ?: "téléchargement interrompu"}. Téléchargement par Bluetooth.")
+            _telechargement.value = EtatTelechargement.Inactif
+        }
         val attente = CompletableDeferred<ByteArray?>()
         attenteTelechargement = attente
         _telechargement.value = EtatTelechargement.EnCours(chemin, 0, 0)
@@ -592,6 +697,25 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
      * Chaque morceau est écrit avec accusé de réception, puis le module vérifie la taille et le CRC32.
      */
     suspend fun envoyerUnFichier(chemin: String, contenu: ByteArray): Boolean {
+        if (_envoi.value is EtatEnvoi.EnCours) return false
+        val total = contenu.size.toLong()
+        if (wifiUtilisable(total)) {
+            _envoi.value = EtatEnvoi.EnCours(chemin, 0, total)
+            val probleme = preparerLeWifi()
+                ?: wifi.envoyerUnFichier(chemin, contenu) { _envoi.value = EtatEnvoi.EnCours(chemin, it, total) }
+            libererLeWifi()
+            if (probleme == null) {
+                _envoi.value = EtatEnvoi.Termine(chemin)
+                actualiserLeDossier()
+                return true
+            }
+            ajouterAuJournal("Wi-Fi : $probleme. Envoi par Bluetooth.")
+            _envoi.value = EtatEnvoi.Inactif
+        }
+        return envoyerUnFichierEnBluetooth(chemin, contenu)
+    }
+
+    private suspend fun envoyerUnFichierEnBluetooth(chemin: String, contenu: ByteArray): Boolean {
         if (_envoi.value is EtatEnvoi.EnCours) return false
         envoiAnnule = false
         _envoi.value = EtatEnvoi.EnCours(chemin, 0, contenu.size.toLong())
@@ -645,6 +769,26 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
     fun signalerUneErreurDEnvoi(message: String) { _envoi.value = EtatEnvoi.Erreur("", message) }
 
     fun oublierLEnvoi() { if (_envoi.value !is EtatEnvoi.EnCours) _envoi.value = EtatEnvoi.Inactif }
+
+    fun autoriserLeWifi(autorise: Boolean) {
+        _wifiAutorise.value = autorise
+        reglages.edit().putBoolean("wifi", autorise).apply()
+    }
+
+    private fun wifiUtilisable(taille: Long): Boolean =
+        _wifiAutorise.value && wifi.disponible && taille >= SEUIL_POUR_LE_WIFI && _etat.value == EtatConnexion.Connecte
+
+    /** Demande au module d'ouvrir son Wi-Fi et s'y connecte. Renvoie null si c'est prêt, sinon la raison. */
+    private suspend fun preparerLeWifi(): String? {
+        val reponse = commandeAvecReponse("WIFI_ON", "WIFI_ON")
+        if (reponse == null || !reponse.ok) return reponse?.message ?: "Le module ne répond pas"
+        return wifi.rejoindre(reponse.message)
+    }
+
+    private fun libererLeWifi(fermerCoteModule: Boolean = true) {
+        wifi.quitter()
+        if (fermerCoteModule) envoyerCommande("WIFI_OFF")
+    }
 
     /** Envoie une commande et attend la réponse du module (null si rien au bout de 15 s). */
     private suspend fun commandeAvecReponse(nom: String, commande: String): ReponseCommande? = coroutineScope {
@@ -762,6 +906,7 @@ class MotoBleClient(private val context: Context, private val scope: CoroutineSc
     }
 
     fun liberer() {
+        wifi.quitter()
         adresseDuModule = null
         arreterLaReconnexion()
         arreterRecherche()
