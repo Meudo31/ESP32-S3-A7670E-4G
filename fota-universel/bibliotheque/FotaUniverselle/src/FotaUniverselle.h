@@ -40,10 +40,10 @@
 
 #if FOTA_AVEC_BLE
 #ifdef FOTA_NIMBLE
-#include <NimBLEDevice.h>
+class NimBLEServer;
 using FotaServeurBle = NimBLEServer;
 #else
-#include <BLEDevice.h>
+class BLEServer;
 using FotaServeurBle = BLEServer;
 #endif
 #endif

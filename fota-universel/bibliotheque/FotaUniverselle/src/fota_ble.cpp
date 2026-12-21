@@ -7,9 +7,11 @@
 #if FOTA_AVEC_BLE
 
 #ifdef FOTA_NIMBLE
+#include <NimBLEDevice.h>
 #define BLE_PREFIXE(x) NimBLE##x
 #define PROPRIETE(x) NIMBLE_PROPERTY::x
 #else
+#include <BLEDevice.h>
 #include <BLE2902.h>
 #define BLE_PREFIXE(x) BLE##x
 #define PROPRIETE(x) BLECharacteristic::PROPERTY_##x
