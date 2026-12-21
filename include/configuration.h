@@ -10,10 +10,22 @@
 #include <Arduino.h>
 
 // ─── Version du firmware (affichée dans l'application). À augmenter à chaque nouvelle version. ───
-#define VERSION_DU_FIRMWARE "0.7.8"
+#define VERSION_DU_FIRMWARE "0.8.0"
 
 // ─── Nom du module dans les fichiers (photos) et en Bluetooth ───
 #define NOM_DU_MODULE_DANS_LES_FICHIERS "ESP32-A7670"
+
+// ─── Page web du module (remplace l'application Android depuis la version 0.8.0) ───
+// Le module ouvre en permanence son propre Wi-Fi : le téléphone s'y connecte directement (aucune box,
+// aucun réseau tiers) et la page s'ouvre sur http://192.168.4.1 (elle s'ouvre souvent toute seule).
+// Mot de passe d'origine 12345678 : la page oblige à le changer à la première connexion.
+// Appui de 10 s sur le bouton : retour au mot de passe d'origine (en cas d'oubli).
+#define NOM_DU_WIFI_DU_MODULE            "Moto_ESP32"
+#define MOT_DE_PASSE_WIFI_PAR_DEFAUT     "12345678"
+#define ADRESSE_DE_LA_PAGE_WEB           "192.168.4.1"
+// Ancienne liaison Bluetooth avec l'application Android : 0 = coupée (la radio et la mémoire vont au Wi-Fi),
+// 1 = gardée en plus de la page web (l'appli continue de marcher, mais Wi-Fi et Bluetooth se partagent l'antenne).
+#define LIAISON_BLUETOOTH                0
 
 // ─── Broches ajoutées par Meudo (identiques sur V1 et V2) ───
 #define BROCHE_BANDE_NEOPIXELS           2      // bande de 14 LED WS2812B. Pas 41 (HREF de la caméra V2),

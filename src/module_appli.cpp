@@ -27,6 +27,7 @@
 #include "module_wifi.h"
 #include "module_synchro.h"
 #include "module_alertes_sms.h"
+#include "module_page_web.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -91,6 +92,8 @@ const uint32_t PERIODE_LENTE      = 15000;   // néopixels, carte SD, SIM, appel
 
 const uint32_t PAUSE_ENTRE_DEUX_NOTIFICATIONS_MS = 8;
 
+bool bluetoothAuthentifie() { return telephoneConnecte && telephoneAuthentifie; }
+
 void notifier(BLECharacteristic* caracteristique, const uint8_t* octets, size_t taille) {
     if (!telephoneConnecte || !telephoneAuthentifie || caracteristique == nullptr) return;
     xSemaphoreTake(verrouDesNotifications, portMAX_DELAY);
@@ -133,6 +136,7 @@ void envoyerLeProcesseur() {
     JsonDocument d;
     decrireLeProcesseur(d);
     envoyerUnDocument(d);
+#if LIAISON_BLUETOOTH
     // La liaison Bluetooth vue par le module, dans un message à part (le message « sys » est déjà long).
     JsonDocument liaison;
     liaison["t"]    = "ble";
@@ -143,6 +147,7 @@ void envoyerLeProcesseur() {
     JsonArray historique = liaison["hist"].to<JsonArray>();
     for (const String& ligne : historiqueDesDeconnexions) if (ligne.length() > 0) historique.add(ligne);
     envoyerUnDocument(liaison);
+#endif
     JsonDocument plantage;
     decrireLeDernierPlantage(plantage);
     envoyerUnDocument(plantage);
@@ -510,8 +515,8 @@ void commandeSynchroEtat(const char* nom, const ArgumentsDeCommande&) {
 }
 
 void commandeFermerLeWifi(const char* nom, const ArgumentsDeCommande&) {
-    fermerLeWifi();
-    repondreALAppli(nom, true, "Wi-Fi fermé");
+    fermerLeWifi();   // depuis la 0.8.0, le point d'accès reste ouvert : c'est lui qui porte la page web
+    repondreALAppli(nom, true, "Le Wi-Fi du module reste ouvert (page web)");
 }
 
 void commandeSortieAudio(const char* nom, const ArgumentsDeCommande& arguments) {
@@ -941,7 +946,9 @@ void tacheAppli(void*) {
 
     for (;;) {
         while (xQueueReceive(fileDesCommandes, &commande, 0) == pdPASS) executerUneCommande(commande.texte);
+#if LIAISON_BLUETOOTH
         surveillerLaLiaison();
+#endif
 
         const bool authentifie = appliConnectee();
         if (authentifie && !etaitAuthentifie) {
@@ -949,13 +956,19 @@ void tacheAppli(void*) {
             envoyerToutLEtat();
         }
         etaitAuthentifie = authentifie;
+        // La page web vient d'être (re)chargée : elle demande tout l'état d'un coup.
+        if (pageWebAReinitialiser()) envoyerToutLEtat();
 
+#if LIAISON_BLUETOOTH
         // Sans téléphone connecté, on relance l'annonce Bluetooth toutes les 30 s par sécurité :
         // le module reste toujours visible pour que l'appli puisse se reconnecter toute seule.
         if (!telephoneConnecte && millis() - derniereRelanceDeLAnnonce >= 30 * UNE_SECONDE_MS) {
             derniereRelanceDeLAnnonce = millis();
             BLEDevice::startAdvertising();
         }
+#else
+        (void)derniereRelanceDeLAnnonce;
+#endif
 
         // Pendant une mise à jour ou un envoi de fichier, on laisse toute la liaison au transfert.
         if (authentifie && !miseAJourEnCours() && !receptionDUnFichierEnCours()) {
@@ -971,7 +984,7 @@ void tacheAppli(void*) {
                 envoyerLaCarteSIM();
                 envoyerLAppelEnCours();
             }
-            for (int numero = 0; numero < 5 && xQueueReceive(fileDuJournal, &ligne, 0) == pdPASS; numero++) {
+            for (int numero = 0; numero < 5 && bluetoothAuthentifie() && xQueueReceive(fileDuJournal, &ligne, 0) == pdPASS; numero++) {
                 notifierUnTexte(caracJournal, ligne.texte);
                 vTaskDelay(pdMS_TO_TICKS(5));
             }
@@ -984,10 +997,21 @@ void tacheAppli(void*) {
 
 // ─────────────────────────────── API publique ───────────────────────────────
 
-bool appliConnectee() { return telephoneConnecte && telephoneAuthentifie; }
+bool appliConnectee() { return bluetoothAuthentifie() || pageWebConnectee(); }
+
+bool commandeRecueDeLaPageWeb(const char* texte) {
+    if (fileDesCommandes == nullptr || texte == nullptr || texte[0] == '\0') return false;
+    CommandeRecue* commande = (CommandeRecue*)malloc(sizeof(CommandeRecue));
+    if (commande == nullptr) return false;
+    strlcpy(commande->texte, texte, sizeof(commande->texte));
+    const bool acceptee = xQueueSend(fileDesCommandes, commande, pdMS_TO_TICKS(200)) == pdPASS;
+    free(commande);
+    return acceptee;
+}
 
 void publierUnEvenementVersLAppli(JsonDocument& message) {
-    if (!appliConnectee()) return;
+    deposerPourLaPageWeb(message);   // ne fait rien si aucune page n'est ouverte
+    if (!bluetoothAuthentifie()) return;
     char texte[TAILLE_MAXIMUM_D_UN_MESSAGE];
     const size_t taille = serializeJson(message, texte, sizeof(texte));
     if (taille > tailleMaximumDUneNotification()) {
@@ -1007,13 +1031,16 @@ void repondreALAppli(const char* commande, bool reussi, const char* message) {
     reponse["cmd"] = commande;
     reponse["ok"]  = reussi;
     reponse["msg"] = message;
+    deposerPourLaPageWeb(reponse);
+    if (!bluetoothAuthentifie()) return;
     char texte[TAILLE_MAXIMUM_D_UN_MESSAGE];
     const size_t taille = serializeJson(reponse, texte, sizeof(texte));
     notifier(caracReponse, (const uint8_t*)texte, min(taille, tailleMaximumDUneNotification()));
 }
 
 void transmettreUneLigneDuJournalALAppli(const char* ligne) {
-    if (fileDuJournal == nullptr || !appliConnectee() || !journalDemande || miseAJourEnCours() || receptionDUnFichierEnCours()) return;
+    deposerUneLigneDuJournalPourLaPageWeb(ligne);
+    if (fileDuJournal == nullptr || !bluetoothAuthentifie() || !journalDemande || miseAJourEnCours() || receptionDUnFichierEnCours()) return;
     LigneDuJournalPourLAppli copie;
     strlcpy(copie.texte, ligne, sizeof(copie.texte));
     xQueueSend(fileDuJournal, &copie, 0);   // file pleine : la ligne reste sur la carte SD et le port série
@@ -1035,7 +1062,11 @@ bool demarrerModuleAppli() {
     fileDesCommandes       = creerUneFileEnPSRAM(8, sizeof(CommandeRecue));
     fileDuJournal          = creerUneFileEnPSRAM(20, sizeof(LigneDuJournalPourLAppli));
     if (verrouDesNotifications == nullptr || fileDesCommandes == nullptr || fileDuJournal == nullptr) return false;
+#if LIAISON_BLUETOOTH
     preparerLeBluetooth();
     ecrireDansLeJournal("[APPLI] Bluetooth actif : « %s ».", NOM_BLUETOOTH_DU_MODULE);
-    return creerTacheSurveillee(tacheAppli, "Appli BLE", 8192, PRIORITE_BASSE, COEUR_COMMUNICATIONS);
+#else
+    ecrireDansLeJournal("[APPLI] Bluetooth coupé (LIAISON_BLUETOOTH = 0) : tout passe par la page web.");
+#endif
+    return creerTacheSurveillee(tacheAppli, "Appli", 8192, PRIORITE_BASSE, COEUR_COMMUNICATIONS);
 }

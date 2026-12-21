@@ -2,7 +2,8 @@
 #define MODULE_APPLI_H
 
 /* ══════════════════════════════════════════════════════════════════════════════
-   MODULE APPLI : liaison Bluetooth Low Energy avec l'application Android.
+   MODULE APPLI : commandes et données du module, pour la page web (module_page_web)
+   et, si LIAISON_BLUETOOTH vaut 1 (configuration.h), pour l'ancienne application Android en Bluetooth.
    Un seul service, protégé par un code PIN (SECRET_BLE_PIN dans include/secrets.h).
    Le protocole complet est décrit dans docs/protocole_ble.md.
 
@@ -33,8 +34,12 @@
 #define UUID_FICHIER              "7a3b0008-5c1e-4b8a-9f2d-6d6f746f3031"
 #define UUID_FICHIER_ENTRANT      "7a3b0009-5c1e-4b8a-9f2d-6d6f746f3031"
 
-// true si un téléphone est connecté ET authentifié par le code PIN.
+// true si l'application Bluetooth (connectée ET authentifiée par le code PIN) ou la page web est ouverte.
 bool appliConnectee();
+
+// Commande tapée dans la page web (même format que pour l'appli : « NOM arg1|arg2 »).
+// Exécutée par la tâche Appli ; la réponse revient à la page comme un message « rep ».
+bool commandeRecueDeLaPageWeb(const char* texte);
 
 // Envoie un message JSON (état ou événement) sur la caractéristique Données.
 void publierUnEvenementVersLAppli(JsonDocument& message);

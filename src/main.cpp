@@ -12,7 +12,7 @@
      système              Systeme        mémoire, piles des tâches, infos processeur
      batterie             Batterie       jauge MAX17048, source d'alimentation
      néopixels            NeoPixels      13 animations sur la bande de 14 LED
-     bouton               Bouton         change d'animation
+     bouton               Bouton         change d'animation (10 s : mot de passe Wi-Fi d'origine)
      caméra               Camera         photos enregistrées sur la carte SD
      modem                Modem          dialogue AT avec l'A7670E, notifications
      horloge              Horloge        heure du réseau
@@ -24,7 +24,9 @@
      explorateur          Fichiers       fichiers de la carte SD pour l'appli
      bus CAN              Bus CAN        écoute des trames de la moto (écoute seule)
      mise à jour          Mise a jour    nouveau firmware envoyé par l'appli
-     appli                Appli BLE      liaison Bluetooth avec l'application Android
+     appli                Appli          commandes et données pour la page web (et l'appli Bluetooth)
+     page web             (Wifi)         page du module dans le navigateur du téléphone
+     Wi-Fi                Wifi           point d'accès permanent « Moto_ESP32 », http://192.168.4.1
      synchro              Synchro        au Wi-Fi de la maison : logs, GPS → Supabase,
                                          photos → Google Photos, trames CAN → Google Drive
    ══════════════════════════════════════════════════════════════════════════════ */
@@ -45,6 +47,7 @@
 #include "module_gps.h"
 #include "module_haut_parleur.h"
 #include "module_wifi.h"
+#include "module_page_web.h"
 #include "module_alertes_sms.h"
 #include "module_horloge.h"
 #include "module_journal.h"
@@ -112,11 +115,12 @@ void setup() {
     demarrer("Haut-parleur", demarrerModuleHautParleur);
     demarrer("Alertes SMS",  demarrerModuleAlertesSMS);
 
-    // 5. La liaison avec l'application Android.
+    // 5. La liaison avec le téléphone : page web sur le Wi-Fi du module (et appli Bluetooth si LIAISON_BLUETOOTH).
     demarrer("Explorateur de fichiers", demarrerModuleExplorateurFichiers);
     demarrer("Mise à jour",             demarrerModuleMiseAJour);
     // Le Bluetooth d'abord : il a besoin d'un gros bloc de mémoire interne, que le Wi-Fi ne doit pas lui prendre.
-    demarrer("Appli Bluetooth",         demarrerModuleAppli);
+    demarrer("Appli (commandes)",       demarrerModuleAppli);
+    demarrer("Page web",                demarrerModulePageWeb);
     demarrer("Wi-Fi",                   demarrerModuleWifi);
     demarrer("Synchro maison",          demarrerModuleSynchro);
 
