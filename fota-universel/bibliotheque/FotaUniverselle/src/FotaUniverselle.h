@@ -58,6 +58,9 @@ using FotaServeurBle = BLEServer;
 struct FotaReglages {
     // Clé demandée par l'appli avant toute mise à jour (vide : aucune clé, déconseillé).
     const char* cle = "";
+    // Facultatif : vérification de la clé par votre programme (ex. clé qui change pendant le fonctionnement).
+    // Si présent, remplace « cle ».
+    bool (*verifierCle)(const char* cle) = nullptr;
     // Nom visible en Bluetooth et dans l'appli. nullptr : le nom donné à FOTA_IDENTITE.
     const char* nomVisible = nullptr;
     // Service Bluetooth (ignoré sur une puce sans Bluetooth ou avec -D FOTA_SANS_BLE).
