@@ -108,6 +108,11 @@ void traiterUnOrdre(const Message& m) {
         }
         if (!FotaInterne::cleCorrecte(cle)) { repondre("ERR clé OTA incorrecte"); return; }
         erreurDejaSignalee = false;
+#if FOTA_AVEC_WIFI
+        // Wi-Fi temporaire resté ouvert (essai Wi-Fi raté) : les deux radios partagent l'antenne et le
+        // Bluetooth tombait à 1 Ko/s sur le module moto. On le ferme.
+        FotaWifi::fermerPointDAcces();
+#endif
         const std::string e = FotaSession::commencer(FotaSession::Canal::BLE, taille, md5);
         repondre(e.empty() ? "OK" : "ERR " + e);
     } else if (strcmp(texte, "END") == 0) {

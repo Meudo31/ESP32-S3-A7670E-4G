@@ -56,6 +56,7 @@ bool demarrer();
 // Ouvre le Wi-Fi temporaire (appelé à la demande de l'appli). Bloque jusqu'à 10 s.
 bool ouvrirPointDAcces(std::string& nom, std::string& motDePasse, std::string& adresse, uint16_t& port);
 bool pointDAccesOuvert();
+void fermerPointDAcces();   // ex. envoi par Bluetooth : le Wi-Fi ouvert le ralentirait beaucoup
 std::string adresseSurLaBox();   // "" si pas connecté à une box
 }
 #endif

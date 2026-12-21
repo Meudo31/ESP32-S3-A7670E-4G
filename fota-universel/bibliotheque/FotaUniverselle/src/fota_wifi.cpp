@@ -33,6 +33,8 @@ std::string  nomDuPointDAcces;
 std::string  motDePasse;
 bool         mdnsAnnonce = false;
 bool         staConnecteAvant = false;
+bool         telephoneVenu = false;      // un téléphone s'est connecté au Wi-Fi temporaire
+volatile bool fermetureDemandee = false;
 
 // ─────────────────────────────── HTTP ───────────────────────────────
 
@@ -109,6 +111,7 @@ void allumerLePointDAcces() {
     for (int i = 0; i < 30 && WiFi.softAPIP() == IPAddress((uint32_t)0); i++) vTaskDelay(pdMS_TO_TICKS(100));
     vTaskDelay(pdMS_TO_TICKS(300));
     pointDAcces = true;
+    telephoneVenu = false;
     derniereActivite = millis();
     FOTA_PRIORITE_RADIO(ESP_COEX_PREFER_WIFI);
     FOTA_LOG("Wi-Fi « %s » ouvert (%s, port %u)", nomDuPointDAcces.c_str(), WiFi.softAPIP().toString().c_str(),
@@ -174,8 +177,18 @@ void tache(void*) {
 
         if (serveurDemarre) serveur->handleClient();
 
-        if (pointDAcces && !FotaSession::enCours() &&
-            millis() - derniereActivite > FotaInterne::reglages.dureePointDAccesS * 1000UL) {
+        // Le téléphone a quitté le Wi-Fi (fin de l'envoi, appli fermée) : on le referme tout de suite.
+        // Sinon fermeture après un délai sans échange (téléphone jamais venu).
+        bool fermer = fermetureDemandee;
+        if (pointDAcces) {
+            const int telephones = WiFi.softAPgetStationNum();
+            if (telephones > 0) telephoneVenu = true;
+            if (telephoneVenu && telephones == 0 && !FotaSession::enCours()) fermer = true;
+            if (!FotaSession::enCours() && millis() - derniereActivite > FotaInterne::reglages.dureePointDAccesS * 1000UL)
+                fermer = true;
+        }
+        fermetureDemandee = false;
+        if (pointDAcces && fermer) {
             if (serveurDemarre && !surLaBox) { serveur->stop(); serveurDemarre = false; }
             eteindreLePointDAcces();
         }
@@ -234,6 +247,12 @@ bool ouvrirPointDAcces(std::string& nom, std::string& mdp, std::string& adresse,
 }
 
 bool pointDAccesOuvert() { return pointDAcces; }
+
+void fermerPointDAcces() {
+    if (!pointDAcces || tacheWifi == nullptr) return;
+    fermetureDemandee = true;
+    xTaskNotifyGive(tacheWifi);
+}
 
 std::string adresseSurLaBox() {
     if (!(WiFi.getMode() & WIFI_STA) || !WiFi.isConnected()) return "";

@@ -66,8 +66,9 @@ struct FotaReglages {
     bool pointDAcces = true;
     // L'ESP32 est connecté à la box par votre programme (WiFi.begin) : l'appli le trouve sur ce réseau.
     bool reseauLocal = false;
-    // Fermeture du Wi-Fi temporaire après ce délai sans échange.
-    uint32_t dureePointDAccesS = 180;
+    // Le Wi-Fi temporaire se ferme dès que le téléphone le quitte (fin de l'envoi ou appli fermée),
+    // ou après ce délai sans échange.
+    uint32_t dureePointDAccesS = 90;
     // Tâches de la bibliothèque.
     UBaseType_t priorite = 2;
     BaseType_t  coeur    = tskNO_AFFINITY;
