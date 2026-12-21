@@ -12,8 +12,8 @@ android {
         applicationId = "fr.meudo.fotaesp32"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     // Clé de signature de TEST, la même à chaque compilation : Android accepte ainsi les mises à jour

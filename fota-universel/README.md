@@ -33,13 +33,12 @@ et publiés dans la release **fota-test** :
 La clé OTA de chaque appareil et le dernier fichier choisi sont gardés en mémoire ; le bouton **Relire**
 recharge le même fichier après une nouvelle compilation.
 
-**Bluetooth et Wi-Fi seulement pendant l'utilisation** : dès que l'appli est fermée ou passe en arrière-plan,
-elle arrête la recherche, coupe la liaison Bluetooth, quitte le Wi-Fi de l'ESP32 (qui le referme aussitôt)
-et ne laisse rien tourner. Si l'appli a allumé elle-même le Bluetooth du téléphone, elle le rééteint
-(Android 12 et moins ; Android 13 interdit aux applis d'éteindre le Bluetooth). Une mise à jour déjà
-lancée va jusqu'au bout, puis tout se ferme. Côté ESP32, le Wi-Fi temporaire ne s'ouvre que sur demande
-de l'appli et se ferme dès que le téléphone le quitte (au plus tard après 90 s sans échange) ; seule la
-publicité Bluetooth reste active, sinon l'appli ne pourrait pas retrouver l'appareil.
+**Rien n'est coupé à la fermeture** (choix de Meudo) : quand l'appli passe en arrière-plan, elle arrête
+seulement sa recherche ; le Bluetooth et le Wi-Fi du téléphone et des ESP32 restent tels quels. Le Wi-Fi
+temporaire d'un ESP32 se ferme seul après 3 minutes sans échange.
+
+**Téléphone sur le Wi-Fi d'un ESP32** (ex. « Moto_ESP32 ») : l'appli interroge aussi la passerelle de ce
+Wi-Fi, et trouve donc l'ESP32 même si le mDNS ne passe pas.
 
 ## Ajouter la bibliothèque à un projet
 
@@ -105,5 +104,7 @@ d'échec, l'ancien firmware reste en place.
 
 ## Le module moto
 
-Le firmware du module moto a déjà sa propre mise à jour (appli MotoESP32). Il n'utilise pas encore cette
-bibliothèque : l'y intégrer permettrait de le mettre à jour aussi avec FOTA ESP32.
+Depuis le firmware 0.8.1, le module moto inclut la bibliothèque (`src/module_fota.cpp`, Wi-Fi seulement) :
+connecte le téléphone au Wi-Fi « Moto_ESP32 », ouvre FOTA ESP32, le module apparaît. La **clé OTA est le
+mot de passe du Wi-Fi du module** ; elle est refusée tant que c'est encore 12345678 (change-le d'abord
+sur la page web). La page web garde aussi sa propre mise à jour.

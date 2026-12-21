@@ -402,6 +402,11 @@ int telephonesSurLeWifiDuModule() { return ouvert ? WiFi.softAPgetStationNum() :
 
 bool motDePasseDuWifiAChanger() { return !motDePassePersonnel; }
 
+bool motDePasseDuWifiCorrect(const char* motDePasse) {
+    // Tant que le mot de passe d'origine (12345678) n'a pas été changé, rien n'est accepté (comme la page web).
+    return motDePassePersonnel && motDePasse != nullptr && copieDuMotDePasse() == motDePasse;
+}
+
 bool changerLeMotDePasseDuWifi(const String& actuel, const String& nouveau, String& explication) {
     // À la première connexion, le téléphone vient d'entrer 12345678 : inutile de le redemander.
     if (motDePassePersonnel && actuel != copieDuMotDePasse()) { explication = "Mot de passe actuel incorrect."; return false; }

@@ -20,6 +20,8 @@
 #define FOTA_PRIORITE_RADIO(p)
 #endif
 
+namespace FotaWifi { std::string adresseSurLaBox(); }
+
 namespace {
 
 WebServer*   serveur = nullptr;
@@ -33,7 +35,6 @@ std::string  nomDuPointDAcces;
 std::string  motDePasse;
 bool         mdnsAnnonce = false;
 bool         staConnecteAvant = false;
-bool         telephoneVenu = false;      // un téléphone s'est connecté au Wi-Fi temporaire
 volatile bool fermetureDemandee = false;
 
 // ─────────────────────────────── HTTP ───────────────────────────────
@@ -111,7 +112,6 @@ void allumerLePointDAcces() {
     for (int i = 0; i < 30 && WiFi.softAPIP() == IPAddress((uint32_t)0); i++) vTaskDelay(pdMS_TO_TICKS(100));
     vTaskDelay(pdMS_TO_TICKS(300));
     pointDAcces = true;
-    telephoneVenu = false;
     derniereActivite = millis();
     FOTA_PRIORITE_RADIO(ESP_COEX_PREFER_WIFI);
     FOTA_LOG("Wi-Fi « %s » ouvert (%s, port %u)", nomDuPointDAcces.c_str(), WiFi.softAPIP().toString().c_str(),
@@ -152,7 +152,7 @@ void annoncerSurLaBox() {
     MDNS.addServiceTxt(FOTA_SERVICE_MDNS, "tcp", "puce",
                        FotaInterne::nomDeLaPuce(FotaInterne::identifiantDeCettePuce()));
     mdnsAnnonce = true;
-    FOTA_LOG("Visible sur la box : %s (%s.local, port %u)", WiFi.localIP().toString().c_str(), nomReseau.c_str(),
+    FOTA_LOG("Visible sur le réseau : %s (%s.local, port %u)", FotaWifi::adresseSurLaBox().c_str(), nomReseau.c_str(),
              (unsigned)FOTA_PORT_HTTP);
 }
 
@@ -167,7 +167,10 @@ void tache(void*) {
             derniereActivite = millis();
         }
 
-        const bool surLaBox = FotaInterne::reglages.reseauLocal && (WiFi.getMode() & WIFI_STA) && WiFi.isConnected();
+        // Wi-Fi ouvert par le projet lui-même : connexion à la box, ou point d'accès permanent du projet.
+        const wifi_mode_t mode = WiFi.getMode();
+        const bool surLaBox = FotaInterne::reglages.reseauLocal &&
+                              (((mode & WIFI_STA) && WiFi.isConnected()) || ((mode & WIFI_AP) && !pointDAcces));
         if (surLaBox && !staConnecteAvant && !mdnsAnnonce) annoncerSurLaBox();
         staConnecteAvant = surLaBox;
 
@@ -177,16 +180,11 @@ void tache(void*) {
 
         if (serveurDemarre) serveur->handleClient();
 
-        // Le téléphone a quitté le Wi-Fi (fin de l'envoi, appli fermée) : on le referme tout de suite.
-        // Sinon fermeture après un délai sans échange (téléphone jamais venu).
+        // Fermeture du Wi-Fi temporaire sur demande (envoi par Bluetooth) ou après un délai sans échange.
         bool fermer = fermetureDemandee;
-        if (pointDAcces) {
-            const int telephones = WiFi.softAPgetStationNum();
-            if (telephones > 0) telephoneVenu = true;
-            if (telephoneVenu && telephones == 0 && !FotaSession::enCours()) fermer = true;
-            if (!FotaSession::enCours() && millis() - derniereActivite > FotaInterne::reglages.dureePointDAccesS * 1000UL)
-                fermer = true;
-        }
+        if (pointDAcces && !FotaSession::enCours() &&
+            millis() - derniereActivite > FotaInterne::reglages.dureePointDAccesS * 1000UL)
+            fermer = true;
         fermetureDemandee = false;
         if (pointDAcces && fermer) {
             if (serveurDemarre && !surLaBox) { serveur->stop(); serveurDemarre = false; }
@@ -255,8 +253,10 @@ void fermerPointDAcces() {
 }
 
 std::string adresseSurLaBox() {
-    if (!(WiFi.getMode() & WIFI_STA) || !WiFi.isConnected()) return "";
-    return WiFi.localIP().toString().c_str();
+    const wifi_mode_t mode = WiFi.getMode();
+    if ((mode & WIFI_STA) && WiFi.isConnected()) return WiFi.localIP().toString().c_str();
+    if ((mode & WIFI_AP) && !pointDAcces && FotaInterne::reglages.reseauLocal) return WiFi.softAPIP().toString().c_str();
+    return "";
 }
 
 }  // namespace FotaWifi

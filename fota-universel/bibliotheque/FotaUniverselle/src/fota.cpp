@@ -51,6 +51,11 @@ const char* nomVisible() {
 }
 
 bool cleCorrecte(const char* cle) {
+    if (reglages.verifierCle) {
+        if (reglages.verifierCle(cle ? cle : "")) return true;
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        return false;
+    }
     const char* attendue = reglages.cle ? reglages.cle : "";
     if (strcmp(cle ? cle : "", attendue) == 0) return true;
     // Le champ « clé » vide côté appli est envoyé comme « - » (pour garder le format « BEGIN t md5 clé »).
@@ -111,7 +116,7 @@ std::string infoJson() {
     j += ",\"taille\":" + std::to_string(tailleDuProgramme);
     j += ",\"libre\":" + std::to_string(prochaine ? prochaine->size : 0);
     j += ",\"mac\":";      ajouterTexte(j, texteMac);
-    j += ",\"cle\":";      j += (reglages.cle && *reglages.cle) ? "true" : "false";
+    j += ",\"cle\":";      j += (reglages.verifierCle || (reglages.cle && *reglages.cle)) ? "true" : "false";
     j += ",\"ble\":";      j += (FOTA_AVEC_BLE && reglages.bluetooth) ? "true" : "false";
 #if FOTA_AVEC_WIFI
     j += ",\"wifi\":";     j += reglages.pointDAcces ? "true" : "false";

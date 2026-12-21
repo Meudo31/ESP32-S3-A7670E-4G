@@ -27,6 +27,7 @@
      appli                Appli          commandes et données pour la page web (et l'appli Bluetooth)
      page web             (Wifi)         page du module dans le navigateur du téléphone
      Wi-Fi                Wifi           point d'accès permanent « Moto_ESP32 », http://192.168.4.1
+     FOTA                 fota_wifi      mise à jour par l'appli FOTA ESP32 (port 8032)
      synchro              Synchro        au Wi-Fi de la maison : logs, GPS → Supabase,
                                          photos → Google Photos, trames CAN → Google Drive
    ══════════════════════════════════════════════════════════════════════════════ */
@@ -44,6 +45,7 @@
 #include "module_canbus.h"
 #include "module_carte_sd.h"
 #include "module_explorateur_fichiers.h"
+#include "module_fota.h"
 #include "module_gps.h"
 #include "module_haut_parleur.h"
 #include "module_wifi.h"
@@ -122,6 +124,7 @@ void setup() {
     demarrer("Appli (commandes)",       demarrerModuleAppli);
     demarrer("Page web",                demarrerModulePageWeb);
     demarrer("Wi-Fi",                   demarrerModuleWifi);
+    demarrer("FOTA (appli FOTA ESP32)", demarrerModuleFota);
     demarrer("Synchro maison",          demarrerModuleSynchro);
 
     ecrireDansLeJournal("[DEMARRAGE] RAM interne libre : %u Ko (plus grand bloc %u Ko).",

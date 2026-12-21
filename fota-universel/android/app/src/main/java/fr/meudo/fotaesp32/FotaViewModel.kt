@@ -70,67 +70,49 @@ class FotaViewModel(application: Application) : AndroidViewModel(application) {
     private var liaison: Job? = null
     private var travail: Job? = null
     private var finDeRecherche: Job? = null
-    private var ferme = true
-    private var enArrierePlan = false
-
-    /** true si l'appli a allumé elle-même le Bluetooth du téléphone (il est rééteint à la fermeture si possible). */
-    var bluetoothAllumeParLAppli = false
+    private var ouverte = false
 
     // ─────────────────────────────── ouverture / fermeture de l'appli ───────────────────────────────
 
-    /** L'appli est à l'écran : on reprend là où on en était. */
+    /** L'appli revient à l'écran : on relance la recherche, ou la liaison avec l'appareil choisi si elle est tombée. */
     fun ouvrir() {
-        enArrierePlan = false
-        if (!ferme) return
-        ferme = false
+        ouverte = true
         val a = selection
-        if (a != null) connecter(a) else demarrerRecherche()
+        when {
+            a == null -> demarrerRecherche()
+            envoi.enCours -> {}
+            a.parBluetooth && session?.connecte != true -> connecter(a)
+            !a.parBluetooth && info == null -> connecter(a)
+        }
     }
 
     /**
-     * L'appli est fermée (ou passe en arrière-plan) : Bluetooth et Wi-Fi sont tous rendus, rien ne tourne
-     * en arrière-plan. Une mise à jour déjà lancée va jusqu'au bout, puis tout se ferme.
+     * L'appli passe en arrière-plan : seule la recherche s'arrête (choix de Meudo, 21/12/2026 : ne rien couper,
+     * le Bluetooth et le Wi-Fi du téléphone et des ESP32 restent tels quels).
      */
     fun fermer() {
-        enArrierePlan = true
-        if (envoi.enCours) return
-        toutFermer()
+        arreterRecherche()
     }
 
-    private fun toutFermer() {
-        ferme = true
+    override fun onCleared() {
         arreterRecherche()
         liaison?.cancel()
         travail?.cancel()
         session?.fermer()
         session = null
-        pointDAcces.quitter()   // le téléphone quitte le Wi-Fi de l'ESP32, qui le referme aussitôt
-        if (bluetoothAllumeParLAppli) {
-            bluetoothAllumeParLAppli = false
-            eteindreLeBluetoothDuTelephone()
-        }
-        if (selection != null) etatLiaison = "Liaison fermée (appli en arrière-plan)."
-    }
-
-    @Suppress("DEPRECATION", "MissingPermission")
-    private fun eteindreLeBluetoothDuTelephone() {
-        // Possible seulement jusqu'à Android 12 ; Android 13 et plus l'interdit aux applis.
-        if (android.os.Build.VERSION.SDK_INT < 33) runCatching { fr.meudo.fotaesp32.ble.adaptateurBluetooth(contexte)?.disable() }
-    }
-
-    override fun onCleared() {
-        toutFermer()
+        pointDAcces.quitter()
         super.onCleared()
     }
 
     // ─────────────────────────────── recherche ───────────────────────────────
 
     fun demarrerRecherche() {
-        if (ferme) return
+        if (!ouverte) return
         arreterRecherche()
         appareils.removeAll { it.parBluetooth }
         messageRecherche = scanner.demarrer { a -> viewModelScope.launch { ajouter(a) } }
         decouverte.demarrer { a -> viewModelScope.launch { ajouter(a) } }
+        sonderLaPasserelle()
         recherche = true
         finDeRecherche = viewModelScope.launch {
             delay(20_000)   // la recherche s'arrête seule : on ne garde pas la radio occupée
@@ -143,6 +125,23 @@ class FotaViewModel(application: Application) : AndroidViewModel(application) {
         scanner.arreter()
         decouverte.arreter()
         recherche = false
+    }
+
+    /**
+     * Téléphone connecté au Wi-Fi d'un ESP32 (ex. « Moto_ESP32 ») : l'ESP32 est la passerelle de ce Wi-Fi.
+     * On l'interroge directement, au cas où le mDNS ne passe pas.
+     */
+    @Suppress("DEPRECATION")
+    private fun sonderLaPasserelle() {
+        val wifi = contexte.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) ?: return
+        val passerelle = runCatching { wifi.dhcpInfo?.gateway ?: 0 }.getOrDefault(0)
+        if (passerelle == 0) return
+        val hote = listOf(0, 8, 16, 24).joinToString(".") { ((passerelle shr it) and 0xFF).toString() }
+        viewModelScope.launch {
+            runCatching { ClientHttp.info(null, hote, ProtocoleFota.PORT_HTTP) }.getOrNull()?.let { i ->
+                ajouter(Appareil(nom = i.nom, hote = hote, version = i.version, puce = i.puce))
+            }
+        }
     }
 
     private fun ajouter(a: Appareil) {
@@ -321,7 +320,6 @@ class FotaViewModel(application: Application) : AndroidViewModel(application) {
                 envoi = EtatEnvoi(message = "❌ Échec : ${e.message}\nL'ancien firmware reste en place.", reussi = false)
             } finally {
                 pointDAcces.quitter()
-                if (enArrierePlan) toutFermer()
             }
         }
     }

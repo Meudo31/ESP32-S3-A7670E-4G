@@ -177,8 +177,7 @@ private fun EcranAppareils(viewModel: FotaViewModel, bluetoothAllume: Boolean, a
         }
         item {
             Text(
-                "Bluetooth et Wi-Fi ne servent que pendant que l'appli est ouverte : tout est fermé dès qu'elle " +
-                    "passe en arrière-plan.",
+                "Téléphone connecté au Wi-Fi d'un ESP32 (ex. Moto_ESP32) : l'appli le trouve aussi par ce Wi-Fi.",
                 color = Color.Gray, fontSize = 12.sp,
             )
         }

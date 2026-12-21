@@ -48,7 +48,6 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
             choixDeFichierEnCours = false
             if (r.resultCode == RESULT_OK) {
-                viewModel.bluetoothAllumeParLAppli = true
                 bluetoothAllume = true
                 viewModel.demarrerRecherche()
             }
@@ -96,7 +95,7 @@ class MainActivity : ComponentActivity() {
         if (permissionsAccordees) viewModel.ouvrir()
     }
 
-    // Appli quittée ou mise en arrière-plan : tout se ferme (Bluetooth, Wi-Fi, recherche).
+    // Appli en arrière-plan : seule la recherche s'arrête (rien n'est coupé).
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations && !choixDeFichierEnCours) viewModel.fermer()

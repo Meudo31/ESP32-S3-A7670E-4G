@@ -30,6 +30,7 @@ bool wifiOuvert();
 int  telephonesSurLeWifiDuModule();
 
 // Mot de passe du Wi-Fi du module.
+bool motDePasseDuWifiCorrect(const char* motDePasse);   // false tant que c'est encore 12345678
 bool motDePasseDuWifiAChanger();   // true tant que c'est encore 12345678
 bool changerLeMotDePasseDuWifi(const String& actuel, const String& nouveau, String& explication);
 void remettreLeMotDePasseDuWifiParDefaut();
