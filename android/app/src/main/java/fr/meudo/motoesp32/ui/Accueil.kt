@@ -60,9 +60,9 @@ enum class TypeDeModule(
     ),
     INTERCOM(
         "Intercom moto",
-        "Communication entre casques.",
+        "Musique du téléphone et voix entre casques (ESP-NOW) : volume, micro, déclenchement à la voix.",
         Icons.Filled.Headset,
-        pret = false,
+        pret = true,
     ),
     DETECTEUR_DE_MOUVEMENTS(
         "Détecteur de mouvements",

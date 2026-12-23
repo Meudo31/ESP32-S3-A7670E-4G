@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import fr.meudo.motoesp32.banc.BancActivity
 import fr.meudo.motoesp32.indicateur.IndicateurActivity
+import fr.meudo.motoesp32.intercom.EcranIntercom
 import fr.meudo.motoesp32.ui.AppliMoto
 import fr.meudo.motoesp32.ui.EcranAccueil
 import fr.meudo.motoesp32.ui.TypeDeModule
@@ -62,6 +63,11 @@ class MainActivity : ComponentActivity() {
                         activerBluetooth = {
                             demandeActivationBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
                         },
+                        retourAccueil = { moduleOuvert = null },
+                    )
+                    TypeDeModule.INTERCOM -> EcranIntercom(
+                        permissionsAccordees = permissionsAccordees,
+                        demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
                         retourAccueil = { moduleOuvert = null },
                     )
                     // Modules pas encore écrits : la carte de l'accueil est grisée, on ne devrait pas arriver ici.
