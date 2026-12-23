@@ -61,6 +61,13 @@ void envoyerLaPage() {
     leServeur->send_P(200, "text/html; charset=utf-8", (const char*)PAGE_WEB_GZ, TAILLE_PAGE_WEB_GZ);
 }
 
+// Bibliothèque de carte Leaflet (gardée un jour par le navigateur).
+void envoyerUnFichierCompresse(const char* type, const uint8_t* octets, size_t taille) {
+    leServeur->sendHeader("Content-Encoding", "gzip");
+    leServeur->sendHeader("Cache-Control", "max-age=86400");
+    leServeur->send_P(200, type, (const char*)octets, taille);
+}
+
 void envoyerLAcces() {
     JsonDocument d;
     d["changer"] = motDePasseDuWifiAChanger();
@@ -142,6 +149,8 @@ void ajouterLaPageWeb(WebServer& serveur) {
     leServeur = &serveur;
     serveur.on("/", HTTP_GET, envoyerLaPage);
     serveur.on("/index.html", HTTP_GET, envoyerLaPage);
+    serveur.on("/leaflet.js", HTTP_GET, []() { envoyerUnFichierCompresse("application/javascript", LEAFLET_JS_GZ, TAILLE_LEAFLET_JS_GZ); });
+    serveur.on("/leaflet.css", HTTP_GET, []() { envoyerUnFichierCompresse("text/css", LEAFLET_CSS_GZ, TAILLE_LEAFLET_CSS_GZ); });
     serveur.on("/api/acces", HTTP_GET, envoyerLAcces);
     serveur.on("/api/motdepasse", HTTP_POST, changerLeMotDePasse);
     serveur.on("/api/messages", HTTP_GET, releverLesMessages);
