@@ -3,15 +3,17 @@
 Boîtier télématique pour moto, construit sur la carte **Waveshare ESP32-S3 A7670E 4G**, et son **application Android**.
 Il suit la moto en 4G et en GPS, prévient par SMS, téléphone avec le micro et le haut-parleur de la carte,
 prend des photos, enregistre tout sur la carte SD, écoute le bus CAN de la moto, et envoie tout chez Google
-quand la moto rentre à la maison. L'application le pilote en Bluetooth et en Wi-Fi.
+quand la moto rentre à la maison. Depuis le firmware 0.8.0, il se pilote depuis une **page web** servie par le module
+lui-même, sur son propre Wi-Fi (connexion directe téléphone ↔ module, sans box ni Internet) : plus besoin d'application.
 
-> 🚧 **Projet en cours.** Firmware **0.7.8**, application **0.7.7**. Le firmware compile et la plupart des fonctions
+> 🚧 **Projet en cours.** Firmware **0.8.1** (page web), ancienne application **0.7.7**. Le firmware compile et la plupart des fonctions
 > tournent sur la carte, mais certaines restent à valider sur la moto (voir [À vérifier sur la carte](#à-vérifier-sur-la-carte)).
 
 ## Sommaire
 
 - [Téléchargements](#téléchargements)
 - [Ce que fait le module (ESP32)](#ce-que-fait-le-module-esp32)
+- [La page web du module](#la-page-web-du-module)
 - [Ce que fait l'application Android](#ce-que-fait-lapplication-android)
 - [Matériel et brochage](#matériel-et-brochage)
 - [Installer le firmware](#installer-le-firmware)
@@ -36,6 +38,9 @@ Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** fai
 | Firmware complet | [firmware-complet-0x0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/firmware-complet-0x0.bin) | À écrire par USB **à l'adresse `0x0`** avec un outil web (ESPHome Web, Spacehuhn…) |
 | Morceaux séparés | [bootloader.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/bootloader.bin), [partitions.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/partitions.bin), [boot_app0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/boot_app0.bin) | Pour esptool (`0x0`, `0x8000`, `0xe000`) |
 
+> ℹ️ Depuis la 0.8.0, l'application n'est plus nécessaire : tout se fait dans la page web du module (voir plus bas).
+> Le Bluetooth est coupé par défaut (`LIAISON_BLUETOOTH` dans `include/configuration.h`).
+>
 > ℹ️ Le firmware publié est compilé avec le code PIN Bluetooth d'exemple **123456** (celui de `include/secrets.example.h`).
 > Pour un autre code, compiler soi-même avec son propre `include/secrets.h`.
 
@@ -97,14 +102,21 @@ Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** fai
 - **Journal** du module : port série, carte SD (un fichier par jour, `/journaux/jj-mm-aaaa.log`) et en direct dans l'appli.
 - **Explorateur de fichiers** pour l'appli : parcourir, renommer, déplacer, supprimer, créer un dossier, télécharger, envoyer un fichier.
 
-### 📲 Liaison avec l'application
+### 📲 Page web et Wi-Fi du module
+- **Wi-Fi permanent** `Moto_ESP32` (WPA2, canal 6) : le téléphone s'y connecte directement, la page s'ouvre sur `http://192.168.4.1`
+  (le téléphone propose souvent tout seul « Se connecter au réseau », qui ouvre la page).
+- Mot de passe d'origine **12345678**, à changer obligatoirement à la première connexion, puis modifiable dans l'onglet Système.
+  En cas d'oubli : **bouton du module tenu 10 secondes** → retour à 12345678.
+- Pendant la synchro à la maison, le module se connecte à la box en gardant son propre Wi-Fi (la page peut décrocher quelques secondes).
+
+### 📲 Ancienne liaison avec l'application (`LIAISON_BLUETOOTH = 1`)
 - **Bluetooth Low Energy** (nom `Moto_ESP32`, appairage avec code PIN) : données en direct, commandes, journal.
 - **Wi-Fi à la demande** : le module ouvre son propre point d'accès `Moto_ESP32` (WPA2, adresse `192.168.4.1`) le temps d'un transfert,
   puis le referme. Tous les transferts de fichiers et les mises à jour passent par là (environ 50 fois plus rapide que le Bluetooth).
 - Protocole décrit dans [`docs/protocole_ble.md`](docs/protocole_ble.md).
 
 ### ⬆️ Mise à jour du firmware sans fil (OTA)
-- Par **Wi-Fi** (quelques secondes) ou, en secours, par **Bluetooth**, depuis l'écran Mise à jour de l'appli.
+- Par **Wi-Fi** (quelques secondes) depuis l'onglet **Système** de la page web (ou, avec l'ancienne appli, par Wi-Fi ou Bluetooth).
 - Vérification MD5, deux emplacements de firmware (app0 / app1) : le firmware en place reste tant que le nouveau n'est pas complet.
 - Le module refuse un fichier qui n'est pas un firmware d'application (par exemple `firmware-complet-0x0.bin`, réservé à l'USB).
 
@@ -130,7 +142,35 @@ est aussi possible en option (scripts dans [`serveur/`](serveur/)). Mise en plac
 
 ---
 
+## La page web du module
+
+Connecter le téléphone au Wi-Fi **Moto_ESP32**, puis ouvrir **http://192.168.4.1** (Chrome, Firefox, Safari…).
+La page est dans le firmware (source : [`web/index.html`](web/index.html), compressée dans `include/page_web.h` à chaque compilation).
+
+| Onglet | Contenu |
+|---|---|
+| **Tableau de bord** | Vitesse en grand (compteur de la moto si le bus CAN est branché, sinon GPS), batterie, satellites, 4G, courbe de vitesse, actions rapides |
+| **GPS** | Carte avec la moto et sa trace (marche sans Internet, voir ci-dessous), position, vitesse, cap, altitude, satellites, précision, lien Google Maps |
+| **Moto** | Bus CAN : régime, rapport, températures, carburant, voyants, codes défaut, trames vues, réglages |
+| **Téléphone** | Appels (clavier DTMF, gain et coupure du micro, décrochage automatique), SMS (envoi, lecture, suppression), alertes SMS, haut-parleur, SIM et 4G |
+| **Caméra** | Photo affichée dans la page, tous les réglages de l'image |
+| **Fichiers** | Carte SD : parcourir, ouvrir, télécharger, envoyer, renommer, supprimer, créer un dossier |
+| **LED** | Allumer/éteindre, luminosité, choix de l'animation |
+| **Synchro** | Wi-Fi de la maison, compte Google, base facultative, test de connexion |
+| **Journal** | Journal du module en direct (copiable) |
+| **Système** | Infos du module, mémoire, batterie, tâches, dernier plantage, redémarrage, **mise à jour du firmware**, **mot de passe du Wi-Fi** |
+
+**Carte sans Internet (0.8.1)** : la page affiche les cartes rangées sur la carte SD du module, dans `/cartes/<zoom>/<x>/<y>.png`.
+Une zone absente est chargée sur OpenStreetMap par la 4G du téléphone (s'il en a), puis gardée sur la SD : il suffit de parcourir
+une fois un trajet sur la carte avec la 4G pour l'avoir ensuite partout, même sur une tablette sans SIM.
+Un fichier `.mbtiles` peut aussi être copié sur la SD avec `python outils/mbtiles_vers_carte_sd.py ma_region.mbtiles <lecteur SD>`.
+Si la carte reste vide avec la 4G, ouvrir la page dans Chrome plutôt que dans la fenêtre « Se connecter au réseau ».
+
+> ⚠️ Un **VPN actif** sur le téléphone empêche souvent d'atteindre `192.168.4.1` : le couper le temps d'utiliser la page.
+
 ## Ce que fait l'application Android
+
+> L'application est remplacée par la page web depuis le firmware 0.8.0. Elle ne fonctionne plus qu'avec `LIAISON_BLUETOOTH = 1`.
 
 Application **Moto ESP32** (Kotlin / Jetpack Compose, Android 8.0 minimum). Un menu latéral donne un écran par fonction :
 
@@ -221,22 +261,26 @@ Brochage complet : [image Waveshare](ESP32-A7970_Brochage.png) et [tableau des G
 
 Si le téléversement échoue : maintenir **BOOT**, appuyer brièvement sur **RESET**, relâcher **BOOT** au début de l'écriture.
 
-### Ensuite : sans fil, depuis l'application
+### Ensuite : sans fil, depuis la page web
 
-Écran **Mise à jour du firmware** → choisir `firmware.bin` → Envoyer. L'appli passe par le Wi-Fi du module, et par le Bluetooth si le Wi-Fi échoue.
+Onglet **Système** → **Mise à jour du firmware** → choisir `firmware.bin` → Envoyer. Le module redémarre seul et la page se reconnecte.
+
+Avec l'ancienne application : écran **Mise à jour du firmware** → choisir `firmware.bin` → Envoyer. L'appli passe par le Wi-Fi du module, et par le Bluetooth si le Wi-Fi échoue.
 Le module redémarre sur le nouveau firmware ; l'appli vérifie la nouvelle date de compilation après reconnexion.
 
 ---
 
 ## Premier démarrage
 
-1. Installer l'APK, ouvrir l'appli, autoriser le Bluetooth et la position.
-2. **Rechercher un module** → `Moto_ESP32` → saisir le code PIN Bluetooth (123456 avec le firmware publié).
-3. Les fois suivantes : bouton **Se connecter à ma moto**.
-4. Dans **SMS, appels, 4G** : enregistrer le numéro qui recevra les alertes et pourra commander le module par SMS.
-5. Facultatif : **Synchro à la maison** pour le Wi-Fi de la maison et les codes Google ([guide](docs/synchro_maison.md)).
+1. Sur le téléphone, se connecter au Wi-Fi **Moto_ESP32** avec le mot de passe **12345678**
+   (accepter de rester connecté même « sans Internet » ; couper un éventuel VPN).
+2. La page s'ouvre toute seule, sinon ouvrir **http://192.168.4.1**.
+3. La page demande un **nouveau mot de passe** : l'enregistrer, puis dans les réglages Wi-Fi du téléphone
+   « oublier » `Moto_ESP32` et s'y reconnecter avec le nouveau mot de passe.
+4. Onglet **Téléphone** : enregistrer le numéro qui recevra les alertes et pourra commander le module par SMS.
+5. Facultatif : onglet **Synchro** pour le Wi-Fi de la maison et les codes Google ([guide](docs/synchro_maison.md)).
 
-Tous les réglages faits dans l'appli sont gardés dans la mémoire du module (NVS) et survivent aux mises à jour.
+Tous les réglages faits dans la page sont gardés dans la mémoire du module (NVS) et survivent aux mises à jour.
 
 ---
 

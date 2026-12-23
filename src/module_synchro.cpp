@@ -1076,8 +1076,11 @@ long envoyerLesPhotos(Connexion& base, Reglages& r) {
 
 // ─────────────────────────────── Wi-Fi de la maison ───────────────────────────────
 
+// Le point d'accès du module (page web) reste ouvert pendant la synchro : Wi-Fi en mode double.
+void passerEnModeStation() { WiFi.mode(wifiOuvert() ? WIFI_AP_STA : WIFI_STA); }
+
 bool reseauDeLaMaisonAPortee(const String& nom) {
-    WiFi.mode(WIFI_STA);
+    passerEnModeStation();
     const int nombre = WiFi.scanNetworks(false, false, false, 200);
     bool trouve = false;
     for (int i = 0; i < nombre && !trouve; i++) trouve = WiFi.SSID(i) == nom;
@@ -1086,7 +1089,7 @@ bool reseauDeLaMaisonAPortee(const String& nom) {
 }
 
 bool seConnecterALaMaison(const Reglages& r) {
-    WiFi.mode(WIFI_STA);
+    passerEnModeStation();
     WiFi.setHostname("moto-esp32");
     WiFi.begin(r.wifiNom.c_str(), r.wifiMotDePasse.length() ? r.wifiMotDePasse.c_str() : nullptr);
     const uint32_t debut = millis();
@@ -1095,7 +1098,12 @@ bool seConnecterALaMaison(const Reglages& r) {
 }
 
 void eteindreLeWifiDeLaMaison() {
-    if (wifiOuvert()) return;   // le point d'accès de l'appli a pris la main : on n'y touche pas
+    if (wifiOuvert()) {   // le point d'accès de la page web reste ouvert : on ne coupe que la partie « maison »
+        WiFi.disconnect(false);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        WiFi.mode(WIFI_AP);
+        return;
+    }
     WiFi.disconnect(true);
     vTaskDelay(pdMS_TO_TICKS(300));   // laisse lwIP finir avant d'arrêter le Wi-Fi (même course qu'au point d'accès)
     WiFi.mode(WIFI_OFF);
@@ -1197,7 +1205,7 @@ String explicationDeLaRaison(uint8_t raison) {
 void testerLaConnexion(const Reglages& r) {
     if (r.wifiNom.length() == 0) { publierLeTest(0, "Aucun Wi-Fi de la maison n'est réglé."); return; }
     publierLeTest(2, "Recherche du réseau « " + r.wifiNom + " »…");
-    WiFi.mode(WIFI_STA);
+    passerEnModeStation();
     const int nombre = WiFi.scanNetworks(false, false, false, 200);
     int trouve = -1, ressemblant = -1;
     String vus;
@@ -1306,10 +1314,6 @@ void tacheDeSynchronisation(void*) {
         }
         if (testDemande) {
             testDemande = false;
-            if (wifiOuvert()) {
-                publierLeTest(0, "Le Wi-Fi du module sert à un transfert de l'appli : réessayer dans 2 minutes.");
-                continue;
-            }
             interruption = false;
             enCours = true;
             poserLaGarde(true);
@@ -1322,9 +1326,10 @@ void tacheDeSynchronisation(void*) {
         if (r.wifiNom.length() == 0) { if (manuelle) noterLEtat("Wi-Fi de la maison non réglé"); continue; }
         if (!r.active && !manuelle) continue;
         if (suspendue && !manuelle) continue;
-        // Recherche automatique seulement quand l'appli n'est pas connectée : le balayage Wi-Fi
-        // occupe la radio partagée et peut faire décrocher le Bluetooth.
-        if (!manuelle && appliConnectee()) continue;
+        // Recherche automatique seulement quand ni l'appli ni la page web ne sont ouvertes, et qu'aucun
+        // téléphone n'est connecté au Wi-Fi du module : en se connectant à la box, le module change de canal
+        // et le téléphone perd la page quelques secondes.
+        if (!manuelle && (appliConnectee() || telephonesSurLeWifiDuModule() > 0)) continue;
         if (!manuelle && memoireInterne < MEMOIRE_INTERNE_MINIMUM) continue;
         if (!manuelle && derniereSynchroReussieMs != 0 && millis() - derniereSynchroReussieMs < INTERVALLE_ENTRE_DEUX_SYNCHROS_MS) continue;
         const PositionGPS position = positionGPS();
@@ -1334,12 +1339,6 @@ void tacheDeSynchronisation(void*) {
         interruption = false;
         enCours = true;
         poserLaGarde(true);
-        if (wifiOuvert()) {   // le point d'accès de l'appli est prioritaire
-            poserLaGarde(false);
-            enCours = false;
-            if (manuelle) noterLEtat("Wi-Fi occupé par l'appli (transfert en cours)");
-            continue;
-        }
         if (!reseauDeLaMaisonAPortee(r.wifiNom)) {
             eteindreLeWifiDeLaMaison();
             poserLaGarde(false);

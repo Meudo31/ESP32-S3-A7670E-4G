@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<title>Moto ESP32</title>
+<style>
+:root{--fond:#0f1215;--carte:#1a1f25;--ligne:#2a313a;--texte:#e8ecf1;--doux:#9aa5b1;--accent:#ff8a1f;--ok:#3ecf6e;--ko:#ff5a52;--info:#4aa3ff}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:1100;background:#111418;border-bottom:1px solid var(--ligne)}
+.barre{display:flex;align-items:center;gap:8px;padding:8px 12px}
+.barre h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
+.pastilles{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pastille{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--carte);color:var(--doux);white-space:nowrap}
+.pastille.ok{color:var(--ok)}.pastille.ko{color:var(--ko)}
+nav{display:flex;overflow-x:auto;gap:4px;padding:0 8px 8px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:0 0 auto;border:0;background:var(--carte);color:var(--doux);padding:7px 12px;border-radius:16px;font-size:14px}
+nav button.actif{background:var(--accent);color:#111}
+main{padding:10px 10px 90px;max-width:760px;margin:0 auto}
+section{display:none}section.actif{display:block}
+.carte{background:var(--carte);border-radius:12px;padding:12px;margin-bottom:10px}
+.carte h2{font-size:15px;margin:0 0 8px;color:var(--accent)}
+.grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tuile{background:#13171c;border-radius:10px;padding:10px}
+.tuile .t{font-size:12px;color:var(--doux)}
+.tuile .v{font-size:24px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.tuile .v small{font-size:13px;color:var(--doux);font-weight:400}
+.grand{font-size:64px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;line-height:1}
+.sous{text-align:center;color:var(--doux)}
+.ligne{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--ligne)}
+.ligne:last-child{border-bottom:0}
+.ligne span:first-child{color:var(--doux)}
+.ligne span:last-child{text-align:right;word-break:break-word}
+button,.bouton{border:0;border-radius:9px;padding:9px 14px;background:#2b333d;color:var(--texte);font-size:14px;text-decoration:none;display:inline-block}
+button.principal{background:var(--accent);color:#111;font-weight:600}
+button.danger{background:#5a2320;color:#ffd6d3}
+button:disabled{opacity:.45}
+.boutons{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+input,select,textarea{width:100%;background:#0f1317;color:var(--texte);border:1px solid var(--ligne);border-radius:8px;padding:9px;font-size:15px;margin:4px 0}
+input[type=range]{padding:0}
+input[type=checkbox]{width:auto;transform:scale(1.3);margin:0 8px 0 2px}
+label{display:block;color:var(--doux);font-size:13px;margin-top:6px}
+label.case{display:flex;align-items:center;color:var(--texte);font-size:14px;margin:8px 0}
+.aide{color:var(--doux);font-size:12.5px;margin:4px 0}
+.liste .el{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--ligne)}
+.liste .el .nom{flex:1;word-break:break-all}
+.liste .el .nom small{display:block;color:var(--doux)}
+.journal{font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:65vh;overflow:auto;background:#0b0d10;border-radius:8px;padding:8px}
+.sms{background:#13171c;border-radius:9px;padding:8px;margin:6px 0}
+.sms .de{color:var(--doux);font-size:12px;display:flex;justify-content:space-between}
+img.photo{width:100%;border-radius:8px;margin-top:8px;background:#000}
+#toast{position:fixed;left:10px;right:10px;bottom:14px;z-index:20;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+#toast div{background:#2b333d;padding:9px 14px;border-radius:10px;max-width:640px;box-shadow:0 4px 18px #0008;font-size:14px}
+#toast div.ko{background:#5a2320}
+#hors{display:none;background:#5a2320;color:#ffd6d3;text-align:center;padding:6px;font-size:13px}
+#porte{position:fixed;inset:0;z-index:30;background:var(--fond);display:none;overflow:auto;padding:20px}
+#porte .carte{max-width:460px;margin:30px auto}
+.barreprog{height:8px;background:#0b0d10;border-radius:4px;overflow:hidden;margin-top:8px}
+.barreprog div{height:100%;width:0;background:var(--accent)}
+canvas{width:100%;height:170px;background:#0b0d10;border-radius:8px;display:block}
+.voyant{display:inline-block;padding:3px 8px;border-radius:8px;background:#13171c;color:#59626d;margin:3px;font-size:13px}
+.voyant.on{background:#20402a;color:#7ff0a0}
+.voyant.alerte{background:#5a2320;color:#ffd6d3}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+td,th{padding:4px;border-bottom:1px solid var(--ligne);text-align:left}
+th{color:var(--doux);font-weight:500}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+
+<!-- Écran obligatoire tant que le mot de passe d'origine n'est pas changé -->
+<div id="porte">
+  <div class="carte">
+    <h2>Bienvenue sur ta moto 🏍️</h2>
+    <div id="porteFormulaire">
+      <p>Le Wi-Fi du module utilise encore le mot de passe d'origine <b>12345678</b>. Choisis-en un nouveau avant de continuer : n'importe qui à côté de la moto pourrait sinon s'y connecter.</p>
+      <label>Nouveau mot de passe (8 caractères minimum)</label>
+      <input id="porteMdp1" type="password" autocomplete="new-password" maxlength="63">
+      <label>Encore une fois</label>
+      <input id="porteMdp2" type="password" autocomplete="new-password" maxlength="63">
+      <label class="case"><input type="checkbox" onchange="voirMdp(this,'porteMdp1','porteMdp2')">Afficher</label>
+      <div class="boutons"><button class="principal" onclick="changerMdp(true)">Enregistrer</button></div>
+      <p class="aide">Lettres sans accent, chiffres et signes simples. Garde-le bien : en cas d'oubli, tenir le bouton du module appuyé 10 secondes remet 12345678.</p>
+    </div>
+    <div id="porteFin" style="display:none">
+      <p id="porteMessage"></p>
+      <p>Dans les réglages Wi-Fi du téléphone : appuie sur <b>Moto_ESP32</b>, « Oublier », puis reconnecte-toi avec le nouveau mot de passe. La page se rechargera toute seule.</p>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div class="barre">
+    <h1>🏍️ Moto ESP32</h1>
+    <div class="pastilles">
+      <span class="pastille" id="pVitesse">— km/h</span>
+      <span class="pastille" id="pGps">GPS</span>
+      <span class="pastille" id="p4g">4G</span>
+      <span class="pastille" id="pBat">🔋</span>
+    </div>
+  </div>
+  <div id="hors">Module injoignable : vérifie que le téléphone est bien connecté au Wi-Fi « Moto_ESP32 » (et qu'aucun VPN n'est actif).</div>
+  <nav id="onglets"></nav>
+</header>
+
+<main>
+<!-- ═══════════ TABLEAU DE BORD ═══════════ -->
+<section id="s-bord">
+  <div class="carte">
+    <div class="grand" id="bVitesse">—</div>
+    <div class="sous" id="bVitesseSource">km/h</div>
+  </div>
+  <div class="grille" id="bTuiles"></div>
+  <div class="carte" style="margin-top:10px">
+    <h2>Vitesse (5 dernières minutes)</h2>
+    <canvas id="cVitesse" width="700" height="170"></canvas>
+  </div>
+  <div class="carte">
+    <h2>Actions rapides</h2>
+    <div class="boutons">
+      <button onclick="cmd('PHOTO')">📷 Photo</button>
+      <button onclick="cmd('GPS')">📍 Position</button>
+      <button onclick="cmd('NEO_ONOFF')">💡 LED on/off</button>
+      <button onclick="cmd('NEO_SUIVANTE')">✨ Animation suivante</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ GPS ═══════════ -->
+<section id="s-gps">
+  <div class="carte">
+    <h2>Position</h2>
+    <div id="gpsInfos"></div>
+    <div class="boutons">
+      <a class="bouton" id="gpsCarte" target="_blank" rel="noopener">🗺️ Ouvrir dans Maps</a>
+      <button onclick="cmd('GPS')">Actualiser</button>
+      <button onclick="partagerPosition()">Copier la position</button>
+    </div>
+  </div>
+  <div class="carte">
+    <h2>Carte</h2>
+    <div id="carteGps" style="isolation:isolate;z-index:0;height:360px;border-radius:8px;background:#0b0d10"></div>
+    <label class="case"><input type="checkbox" id="carteSuivre" checked>Suivre la moto</label>
+    <label class="case"><input type="checkbox" id="carteGarder">Garder sur la carte SD les cartes chargées par Internet</label>
+    <div id="carteInfo" class="aide"></div>
+    <p class="aide">Les cartes viennent de la carte SD du module (dossier <span class="mono">/cartes</span>). Une zone absente est chargée
+      par la 4G du téléphone s'il en a, puis gardée sur la SD : pour préparer un trajet, parcours-le une fois sur la carte avec la 4G,
+      aux niveaux de zoom utiles. Si rien ne s'affiche avec la 4G, ouvre la page dans Chrome plutôt que dans la fenêtre « Se connecter au réseau ».</p>
+  </div>
+  <div class="carte">
+    <h2>Altitude</h2>
+    <canvas id="cAltitude" width="700" height="170"></canvas>
+  </div>
+</section>
+
+<!-- ═══════════ MOTO (bus CAN) ═══════════ -->
+<section id="s-moto">
+  <div class="carte">
+    <h2>Bus CAN</h2>
+    <div id="canEtat"></div>
+  </div>
+  <div class="grille" id="canTuiles"></div>
+  <div class="carte" style="margin-top:10px">
+    <h2>Voyants</h2>
+    <div id="canVoyants"></div>
+  </div>
+  <div class="carte">
+    <h2>Codes défaut</h2>
+    <div id="canDefauts" class="aide">Aucun</div>
+  </div>
+  <div class="carte">
+    <h2>Réglages</h2>
+    <label>Vitesse du bus</label>
+    <select id="canVitesse" onchange="cmd('CAN_VITESSE '+this.value)">
+      <option value="0">Automatique</option><option value="125">125 kbit/s</option><option value="250">250 kbit/s</option>
+      <option value="500">500 kbit/s</option><option value="1000">1000 kbit/s</option>
+    </select>
+    <label class="case"><input type="checkbox" id="canEnr" onchange="cmd('CAN_ENREGISTRER '+(this.checked?1:0))">Enregistrer les trames brutes sur la carte SD</label>
+    <div class="boutons">
+      <button onclick="cmd('CAN_TRAMES')">Voir les trames</button>
+      <button onclick="if(confirm('Effacer la liste des trames et les codes défaut ?'))cmd('CAN_EFFACER')">Effacer</button>
+    </div>
+  </div>
+  <div class="carte">
+    <h2>Trames vues</h2>
+    <div id="canTrames" class="aide">Appuie sur « Voir les trames ».</div>
+  </div>
+</section>
+
+<!-- ═══════════ TÉLÉPHONE ═══════════ -->
+<section id="s-tel">
+  <div class="carte">
+    <h2>Appel</h2>
+    <div id="appelEtat" class="aide"></div>
+    <input id="appelNumero" type="tel" placeholder="Numéro (ex. 0612345678)">
+    <div class="boutons">
+      <button class="principal" onclick="cmd('APPELER '+val('appelNumero'))">📞 Appeler</button>
+      <button onclick="cmd('DECROCHER')">Décrocher</button>
+      <button class="danger" onclick="cmd('RACCROCHER')">Raccrocher</button>
+    </div>
+    <div id="dtmf" class="boutons"></div>
+    <label>Gain du micro : <b id="micGainVal"></b></label>
+    <input type="range" id="micGain" min="0" max="8" step="1" onchange="cmd('MICRO_GAIN '+this.value)" oninput="txt('micGainVal',this.value)">
+    <label class="case"><input type="checkbox" id="micMuet" onchange="cmd('MICRO_MUET '+(this.checked?1:0))">Micro coupé</label>
+    <label class="case"><input type="checkbox" id="appelAuto" onchange="cmd('APPEL_AUTO '+(this.checked?1:0))">Décrocher tout seul quand le numéro des alertes appelle</label>
+    <div class="boutons"><button onclick="cmd('MICRO_TEST')">Tester le micro</button></div>
+  </div>
+  <div class="carte">
+    <h2>Envoyer un SMS</h2>
+    <input id="smsNumero" type="tel" placeholder="Numéro">
+    <textarea id="smsTexte" rows="3" placeholder="Message"></textarea>
+    <div class="boutons"><button class="principal" onclick="envoyerSms()">Envoyer</button></div>
+  </div>
+  <div class="carte">
+    <h2>SMS reçus</h2>
+    <div class="boutons"><button onclick="listerSms()">Lire les SMS de la SIM</button></div>
+    <div id="smsListe"></div>
+  </div>
+  <div class="carte">
+    <h2>Alertes SMS</h2>
+    <label>Numéro qui reçoit les alertes (et seul autorisé à envoyer des commandes)</label>
+    <input id="alerteNumero" type="tel" placeholder="+336…">
+    <div class="boutons"><button onclick="cmd('ALERTES_NUMERO '+val('alerteNumero'))">Enregistrer le numéro</button>
+      <button onclick="cmd('ALERTES_TEST')">SMS de test</button></div>
+    <label class="case"><input type="checkbox" id="alertes" onchange="cmd('ALERTES '+(this.checked?1:0))">Alertes activées</label>
+    <label class="case"><input type="checkbox" id="alDem" onchange="cmd('ALERTES_TYPE demarrage|'+(this.checked?1:0))">Au démarrage du module</label>
+    <label class="case"><input type="checkbox" id="alPos" onchange="cmd('ALERTES_TYPE position|'+(this.checked?1:0))">Première position GPS</label>
+    <label class="case"><input type="checkbox" id="alDep" onchange="cmd('ALERTES_TYPE deplacement|'+(this.checked?1:0))">Déplacement de plus de 5 km</label>
+  </div>
+  <div class="carte">
+    <h2>Haut-parleur</h2>
+    <label>Volume : <b id="volVal"></b></label>
+    <input type="range" id="volume" min="0" max="5" step="1" onchange="cmd('VOLUME '+this.value)" oninput="txt('volVal',this.value)">
+    <div class="boutons">
+      <button onclick="cmd('SORTIE_AUDIO 3')">Sortie haut-parleur</button>
+      <button onclick="cmd('SORTIE_AUDIO 1')">Sortie écouteur</button>
+      <button onclick="cmd('SON_TEST')">Tester le son</button>
+      <button onclick="cmd('SONS_INSTALLER')">Installer les sons de la carte SD</button>
+    </div>
+    <input id="annonce" placeholder="Texte à annoncer (anglais)">
+    <div class="boutons"><button onclick="cmd('ANNONCER '+val('annonce'))">Annoncer</button></div>
+  </div>
+  <div class="carte">
+    <h2>SIM et réseau 4G</h2>
+    <div id="simInfos"></div>
+    <div class="boutons"><button onclick="cmd('RESEAU')">Actualiser</button></div>
+  </div>
+</section>
+
+<!-- ═══════════ CAMÉRA ═══════════ -->
+<section id="s-photo">
+  <div class="carte">
+    <h2>Caméra</h2>
+    <div id="camEtat" class="aide"></div>
+    <div class="boutons"><button class="principal" onclick="cmd('PHOTO')">📷 Prendre une photo</button></div>
+    <div id="photoInfo" class="aide"></div>
+    <img id="photoImage" class="photo" style="display:none" alt="Dernière photo">
+  </div>
+  <div class="carte">
+    <h2>Réglages de l'image</h2>
+    <p class="aide">Chaque réglage est appliqué tout de suite et gardé par le module, même après un redémarrage.</p>
+    <div id="camReglages"></div>
+    <div class="boutons"><button onclick="cmd('CAMERA_REGLAGES')">Relire</button>
+      <button onclick="if(confirm('Remettre tous les réglages de la caméra par défaut ?'))cmd('CAMERA_DEFAUT')">Réglages par défaut</button></div>
+  </div>
+</section>
+
+<!-- ═══════════ FICHIERS ═══════════ -->
+<section id="s-fichiers">
+  <div class="carte">
+    <h2>Carte SD</h2>
+    <div id="sdInfos" class="aide"></div>
+    <div class="ligne"><span>Dossier</span><span id="fDossier" class="mono">/</span></div>
+    <div class="boutons">
+      <button onclick="ouvrirDossier(dossierParent(dossier))">⬆️ Dossier parent</button>
+      <button onclick="ouvrirDossier(dossier)">Actualiser</button>
+      <button onclick="creerDossier()">Nouveau dossier</button>
+      <label class="bouton" style="margin:0;color:var(--texte);font-size:14px">⬆ Envoyer un fichier<input type="file" id="fEnvoi" style="display:none" onchange="envoyerFichier(this)"></label>
+    </div>
+    <div class="barreprog" id="fProgBarre" style="display:none"><div id="fProg"></div></div>
+    <div id="fListe" class="liste"></div>
+  </div>
+</section>
+
+<!-- ═══════════ LED ═══════════ -->
+<section id="s-led">
+  <div class="carte">
+    <h2>Bande de LED</h2>
+    <div id="neoEtat" class="aide"></div>
+    <div class="boutons"><button class="principal" onclick="cmd('NEO_ONOFF')">Allumer / éteindre</button>
+      <button onclick="cmd('NEO_SUIVANTE')">Animation suivante</button></div>
+    <label>Luminosité : <b id="lumVal"></b></label>
+    <input type="range" id="lum" min="0" max="255" onchange="cmd('NEO_LUMINOSITE '+this.value)" oninput="txt('lumVal',this.value)">
+    <label>Animation</label>
+    <div id="neoListe" class="boutons"></div>
+  </div>
+</section>
+
+<!-- ═══════════ SYNCHRO MAISON ═══════════ -->
+<section id="s-synchro">
+  <div class="carte">
+    <h2>Synchronisation au Wi-Fi de la maison</h2>
+    <div id="syEtat"></div>
+    <label class="case"><input type="checkbox" id="syActive" onchange="cmd('SYNCHRO '+(this.checked?1:0))">Synchronisation automatique</label>
+    <div class="boutons"><button class="principal" onclick="cmd('SYNCHRO_MAINTENANT')">Synchroniser maintenant</button>
+      <button onclick="cmd('SYNCHRO_TESTER')">Tester la connexion</button></div>
+    <div id="syTest" class="aide"></div>
+    <p class="aide">Pendant la synchro, le Wi-Fi du module change de canal : la page peut décrocher quelques secondes.</p>
+  </div>
+  <div class="carte">
+    <h2>Wi-Fi de la maison</h2>
+    <input id="syNom" placeholder="Nom du réseau (2,4 GHz)">
+    <input id="syMdp" type="password" placeholder="Mot de passe (vide = garder l'actuel)">
+    <div class="boutons"><button onclick="cmd('SYNCHRO_WIFI '+val('syNom')+'|'+val('syMdp'))">Enregistrer</button>
+      <button onclick="if(confirm('Oublier le Wi-Fi de la maison ?'))cmd('SYNCHRO_WIFI ')">Oublier</button></div>
+  </div>
+  <div class="carte">
+    <h2>Compte Google</h2>
+    <input id="syGid" placeholder="ID client OAuth">
+    <input id="syGsecret" type="password" placeholder="Code secret du client">
+    <div class="boutons"><button onclick="cmd('SYNCHRO_GOOGLE '+val('syGid')+'|'+val('syGsecret'))">Enregistrer le client</button></div>
+    <input id="syJeton" type="password" placeholder="Jeton d'actualisation (refresh token)">
+    <div class="boutons"><button onclick="cmd('SYNCHRO_GOOGLE_JETON '+val('syJeton'))">Enregistrer le jeton</button></div>
+    <p class="aide">Marche à suivre : docs/synchro_maison.md dans le dépôt.</p>
+  </div>
+  <div class="carte">
+    <h2>Trames CAN brutes</h2>
+    <select id="syCan" onchange="cmd('SYNCHRO_CAN '+this.value)">
+      <option value="0">Carte SD seule</option><option value="1">Google Drive</option><option value="2">Base (serveur maison)</option>
+    </select>
+  </div>
+  <div class="carte">
+    <h2>Base de données facultative (Supabase / serveur maison)</h2>
+    <input id="syApi" placeholder="https://…">
+    <input id="syCle" type="password" placeholder="Clé (vide = garder l'actuelle)">
+    <div class="boutons"><button onclick="cmd('SYNCHRO_SERVEUR '+val('syApi')+'|'+val('syCle'))">Enregistrer</button></div>
+  </div>
+</section>
+
+<!-- ═══════════ JOURNAL ═══════════ -->
+<section id="s-journal">
+  <div class="carte">
+    <h2>Journal en direct</h2>
+    <div class="boutons" style="margin:0 0 8px">
+      <label class="case" style="margin:0"><input type="checkbox" id="jDefile" checked>Défilement automatique</label>
+      <button onclick="journal=[];afficherJournal()">Vider</button>
+      <button onclick="copierJournal()">Copier</button>
+    </div>
+    <div id="jTexte" class="journal"></div>
+  </div>
+</section>
+
+<!-- ═══════════ SYSTÈME ═══════════ -->
+<section id="s-systeme">
+  <div class="carte">
+    <h2>Module</h2>
+    <div id="sysInfos"></div>
+    <div class="boutons"><button onclick="cmd('SYSTEME')">Actualiser</button>
+      <button class="danger" onclick="if(confirm('Redémarrer le module ?'))cmd('REBOOT')">Redémarrer</button></div>
+  </div>
+  <div class="carte">
+    <h2>Mise à jour du firmware</h2>
+    <p class="aide">Choisis le fichier <b>firmware.bin</b> (pas firmware-complet-0x0.bin, qui ne sert qu'au flash par USB). Le module redémarre tout seul à la fin.</p>
+    <input type="file" id="fwFichier" accept=".bin">
+    <div class="boutons"><button class="principal" onclick="mettreAJour()">Envoyer le firmware</button></div>
+    <div class="barreprog" id="fwProgBarre" style="display:none"><div id="fwProg"></div></div>
+    <div id="fwInfo" class="aide"></div>
+  </div>
+  <div class="carte">
+    <h2>Mot de passe du Wi-Fi du module</h2>
+    <label>Mot de passe actuel</label>
+    <input id="mdpActuel" type="password" autocomplete="current-password">
+    <label>Nouveau mot de passe (8 caractères minimum)</label>
+    <input id="mdp1" type="password" autocomplete="new-password" maxlength="63">
+    <label>Encore une fois</label>
+    <input id="mdp2" type="password" autocomplete="new-password" maxlength="63">
+    <label class="case"><input type="checkbox" onchange="voirMdp(this,'mdpActuel','mdp1','mdp2')">Afficher</label>
+    <div class="boutons"><button class="principal" onclick="changerMdp(false)">Changer</button></div>
+    <p class="aide" id="mdpInfo">Oubli : tenir le bouton du module appuyé 10 secondes remet 12345678.</p>
+  </div>
+  <div class="carte">
+    <h2>Mémoire</h2>
+    <div id="memInfos"></div>
+  </div>
+  <div class="carte">
+    <h2>Batterie</h2>
+    <div id="batInfos"></div>
+  </div>
+  <div class="carte">
+    <h2>Tâches</h2>
+    <div id="tachesInfos" class="aide">Appuie sur « Actualiser » en haut.</div>
+  </div>
+  <div class="carte">
+    <h2>Dernier plantage</h2>
+    <div id="plantage" class="mono aide">Aucun</div>
+  </div>
+</section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ─────────────────────────────── Outils ───────────────────────────────
+const $ = id => document.getElementById(id);
+const txt = (id, t) => { const e = $(id); if (e && e.textContent !== String(t)) e.textContent = t; };
+const val = id => $(id).value.trim();
+const echapper = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nombre = (v, d = 0) => (v === undefined || v === null || isNaN(v)) ? "—" : Number(v).toFixed(d).replace(".", ",");
+function taille(o) {
+  if (o < 1024) return o + " o";
+  if (o < 1048576) return (o / 1024).toFixed(1).replace(".", ",") + " Ko";
+  if (o < 1073741824) return (o / 1048576).toFixed(1).replace(".", ",") + " Mo";
+  return (o / 1073741824).toFixed(1).replace(".", ",") + " Go";
+}
+function duree(s) {
+  const j = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return j ? `${j} j ${h} h ${m} min` : h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min ${s % 60} s`;
+}
+const lignes = paires => paires.filter(p => p).map(([a, b]) => `<div class="ligne"><span>${echapper(a)}</span><span>${echapper(b)}</span></div>`).join("");
+const tuile = (t, v, u = "") => `<div class="tuile"><div class="t">${echapper(t)}</div><div class="v">${v}${u ? ` <small>${u}</small>` : ""}</div></div>`;
+function toast(message, ko = false) {
+  const d = document.createElement("div");
+  d.textContent = message;
+  if (ko) d.className = "ko";
+  $("toast").appendChild(d);
+  setTimeout(() => d.remove(), ko ? 6000 : 3500);
+}
+const dossierParent = c => c.replace(/\/[^/]*$/, "") || "/";
+const joindre = (d, n) => (d.endsWith("/") ? d : d + "/") + n;
+function voirMdp(c, ...ids) { ids.forEach(i => $(i).type = c.checked ? "text" : "password"); }
+
+// ─────────────────────────────── Onglets ───────────────────────────────
+const ONGLETS = [["bord", "Tableau de bord"], ["gps", "GPS"], ["moto", "Moto"], ["tel", "Téléphone"], ["photo", "Caméra"],
+                 ["fichiers", "Fichiers"], ["led", "LED"], ["synchro", "Synchro"], ["journal", "Journal"], ["systeme", "Système"]];
+let ongletActif = localStorage.getItem("onglet") || "bord";
+function choisirOnglet(nom) {
+  ongletActif = nom;
+  localStorage.setItem("onglet", nom);
+  document.querySelectorAll("nav button").forEach(b => {
+    b.classList.toggle("actif", b.dataset.o === nom);
+    if (b.dataset.o === nom) b.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("actif", s.id === "s-" + nom));
+  if (nom === "fichiers" && !dossierLu) ouvrirDossier(dossier);
+  if (nom === "photo" && !E.camera) cmd("CAMERA_REGLAGES", true);
+  if (nom === "systeme") cmd("SYSTEME", true);
+  dessiner();
+}
+$("onglets").innerHTML = ONGLETS.map(([o, t]) => `<button data-o="${o}" onclick="choisirOnglet('${o}')">${t}</button>`).join("");
+
+// ─────────────────────────────── Échanges avec le module ───────────────────────────────
+const E = {};                 // dernier message reçu de chaque type (gps, bat, 4g, sys…)
+const H = { vit: [], alt: [], pos: [] };   // historiques (5 min)
+let journal = [], smsListe = [], taches = [], tramesCan = [], dossier = "/", dossierLu = false, elements = [];
+let dernierNumero = 0, connecte = null, envoiEnCours = false, relevePrete = false;
+
+async function cmd(texte, discret = false) {
+  if (!relevePrete) return;   // mot de passe d'origine pas encore changé
+  try {
+    const r = await fetch("/api/cmd", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                                       body: "c=" + encodeURIComponent(texte) });
+    if (!r.ok) toast(await r.text(), true);
+  } catch (e) { if (!discret) toast("Module injoignable", true); }
+}
+
+function attendre(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function relever() {
+  for (;;) {
+    if (envoiEnCours) { await attendre(500); continue; }   // un gros envoi occupe le serveur du module
+    let plus = false;
+    try {
+      const ctl = new AbortController();
+      const minuterie = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch("/api/messages?depuis=" + dernierNumero, { signal: ctl.signal, cache: "no-store" });
+      clearTimeout(minuterie);
+      if (r.status === 403) { verifierAcces(); await attendre(3000); continue; }
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      if (j.perdus) journal.push("… (lignes perdues : page restée en arrière-plan)");
+      const premiere = dernierNumero === 0;
+      dernierNumero = j.n;
+      for (const m of j.m) traiter(m);
+      plus = j.plus === 1;
+      if (connecte !== true) {
+        connecte = true;
+        $("hors").style.display = "none";
+        if (premiere) cmd("HEURE " + Math.floor(Date.now() / 1000), true);   // l'heure du téléphone, en attendant le GPS
+      }
+      dessiner();
+    } catch (e) {
+      if (connecte !== false) { connecte = false; $("hors").style.display = "block"; }
+      await attendre(1500);
+    }
+    if (!plus) await attendre(document.hidden ? 3000 : 700);
+  }
+}
+
+function ajouterHistorique(liste, point) {
+  liste.push(point);
+  const limite = Date.now() - 5 * 60 * 1000;
+  while (liste.length && liste[0].t < limite) liste.shift();
+}
+
+// Trace sur la carte : un point tous les 10 m environ, 2 000 points au plus.
+function ajouterTrace(p) {
+  const d = H.pos[H.pos.length - 1];
+  if (d && Math.abs(d.lat - p.lat) < 0.0001 && Math.abs(d.lon - p.lon) < 0.0001) return;
+  H.pos.push(p);
+  if (H.pos.length > 2000) H.pos.shift();
+}
+
+function traiter(m) {
+  const t = m.t;
+  switch (t) {
+    case "rep":
+      if (m.cmd === "DL_ACK") break;
+      if (!m.ok || !["STATUS", "SYSTEME", "CAMERA_REGLAGES", "GPS", "RESEAU", "SYNCHRO_ETAT", "HEURE", "FICHIERS", "SMS_LISTE"].includes(m.cmd))
+        toast((m.ok ? "✓ " : "✗ ") + (m.msg || m.cmd), !m.ok);
+      break;
+    case "log":
+      journal.push(m.l);
+      if (journal.length > 800) journal.splice(0, journal.length - 800);
+      if (ongletActif === "journal") afficherJournal();
+      break;
+    case "taches":
+      taches = m.debut ? m.l : taches.concat(m.l);
+      break;
+    case "can_ids":
+      tramesCan = m.debut ? m.l : tramesCan.concat(m.l);
+      break;
+    case "sms_liste_debut": smsListe = []; break;
+    case "sms": smsListe = smsListe.filter(s => s.i !== m.i).concat([m]); break;
+    case "sms_recu":
+      toast("💬 SMS de " + m.de + " : " + m.txt);
+      smsListe = smsListe.concat([m]);
+      break;
+    case "sms_envoi": toast(m.ok ? "SMS envoyé à " + m.num : "Échec de l'envoi du SMS à " + m.num, !m.ok); break;
+    case "photo":
+      E.photo = m;
+      if (m.ok) toast("📷 Photo enregistrée");
+      else toast("Photo impossible : " + m.msg, true);
+      break;
+    case "ls":
+      if (m.chemin !== dossier) break;
+      elements = elements.concat(m.e || []);
+      if (m.fin) dossierLu = true;
+      break;
+    case "gps":
+      E.gps = m;
+      if (m.fix == 1) {
+        ajouterHistorique(H.vit, { t: Date.now(), v: m.vit });
+        ajouterHistorique(H.alt, { t: Date.now(), v: m.alt });
+        ajouterTrace({ t: Date.now(), lat: m.lat, lon: m.lon });
+      }
+      break;
+    default:
+      if (t) E[t] = m;
+  }
+}
+
+// ─────────────────────────────── Affichage ───────────────────────────────
+let dessinPrevu = false;
+function dessiner() {
+  if (dessinPrevu) return;
+  dessinPrevu = true;
+  requestAnimationFrame(() => {
+    dessinPrevu = false;
+    entete();
+    const f = { bord: ecranBord, gps: ecranGps, moto: ecranMoto, tel: ecranTel, photo: ecranPhoto, fichiers: ecranFichiers,
+                led: ecranLed, synchro: ecranSynchro, systeme: ecranSysteme }[ongletActif];
+    if (f) f();
+  });
+}
+
+function vitesseActuelle() {
+  const c = E.can, g = E.gps;
+  if (c && c.etat === "actif" && c.v && c.v.vit !== undefined) return { v: c.v.vit, s: "km/h · compteur de la moto" };
+  if (g && g.fix == 1) return { v: g.vit, s: "km/h · GPS" };
+  return null;
+}
+
+function entete() {
+  const v = vitesseActuelle();
+  txt("pVitesse", v ? Math.round(v.v) + " km/h" : "— km/h");
+  const g = E.gps, r = E["4g"], b = E.bat;
+  const pg = $("pGps"); pg.textContent = g ? (g.fix == 1 ? `GPS ${g.sat || 0} sat` : "GPS cherche") : "GPS";
+  pg.className = "pastille " + (g && g.fix == 1 ? "ok" : "ko");
+  const p4 = $("p4g"); p4.textContent = r ? (r.pret == 1 ? `${r.techno || "4G"} ${r.sig || 0} %` : "4G éteint") : "4G";
+  p4.className = "pastille " + (r && (r.inscr == 1 || r.inscr == 5) ? "ok" : "ko");
+  txt("pBat", b && b.ok == 1 ? `🔋 ${Math.round(b.pct)} %${b.charge == 1 ? " ⚡" : ""}` : "🔋 —");
+}
+
+// Ajuste la taille du dessin à celle de l'écran (sinon le texte est déformé).
+function toile(c) {
+  const r = window.devicePixelRatio || 1, L = Math.round(c.clientWidth * r), Ht = Math.round(c.clientHeight * r);
+  if (c.width !== L || c.height !== Ht) { c.width = L; c.height = Ht; }
+  const x = c.getContext("2d");
+  x.setTransform(r, 0, 0, r, 0, 0);
+  return [x, c.clientWidth, c.clientHeight];
+}
+
+function courbe(id, points, cle, couleur, unite) {
+  const c = $(id); if (!c || !c.offsetParent) return;
+  const [x, L, Ht] = toile(c);
+  x.clearRect(0, 0, L, Ht);
+  x.fillStyle = "#59626d"; x.font = "12px system-ui";
+  if (points.length < 2) { x.fillText("Pas encore de données", 14, Ht / 2); return; }
+  const vals = points.map(p => p[cle]);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (max - min < 1) { max += 1; min -= 1; }
+  const t0 = Date.now() - 5 * 60 * 1000;
+  x.strokeStyle = couleur; x.lineWidth = 2; x.beginPath();
+  points.forEach((p, i) => {
+    const px = (p.t - t0) / (5 * 60 * 1000) * L, py = Ht - 10 - (p[cle] - min) / (max - min) * (Ht - 30);
+    i ? x.lineTo(px, py) : x.moveTo(px, py);
+  });
+  x.stroke();
+  x.fillText(`${Math.round(max)} ${unite}`, 8, 16);
+  x.fillText(`${Math.round(min)} ${unite}`, 8, Ht - 8);
+}
+
+function ecranBord() {
+  const v = vitesseActuelle();
+  txt("bVitesse", v ? Math.round(v.v) : "—");
+  txt("bVitesseSource", v ? v.s : "km/h · en attente du GPS");
+  const c = E.can && E.can.etat === "actif" ? E.can.v || {} : {};
+  const g = E.gps || {}, b = E.bat || {}, r = E["4g"] || {}, s = E.sys || {};
+  let h = "";
+  if (c.rpm !== undefined) h += tuile("Régime", nombre(c.rpm), "tr/min");
+  if (c.rap !== undefined) h += tuile("Rapport", echapper(c.rap));
+  if (c.tmot !== undefined) h += tuile("Moteur", nombre(c.tmot), "°C");
+  if (c.carb !== undefined) h += tuile("Carburant", nombre(c.carb), "%");
+  h += tuile("Batterie du module", b.ok == 1 ? nombre(b.pct) : "—", b.ok == 1 ? "% · " + nombre(b.v, 2) + " V" : "");
+  h += tuile("Satellites", g.sat ?? "—", g.fix == 1 ? "position OK" : "recherche");
+  h += tuile("Vitesse max", nombre(g.vmax), "km/h");
+  h += tuile("Altitude", g.fix == 1 ? nombre(g.alt) : "—", "m");
+  h += tuile("Signal 4G", r.pret == 1 ? (r.sig ?? 0) : "—", r.pret == 1 ? "% · " + echapper(r.op || "") : "");
+  h += tuile("Allumé depuis", s.up !== undefined ? duree(s.up) : "—");
+  $("bTuiles").innerHTML = h;
+  courbe("cVitesse", H.vit, "v", "#ff8a1f", "km/h");
+}
+
+function ecranGps() {
+  const g = E.gps;
+  if (!g) { $("gpsInfos").innerHTML = '<p class="aide">En attente du GPS…</p>'; afficherLaCarte(null); return; }
+  const qualite = h => h <= 0 ? "inconnue" : h < 1 ? "idéale" : h < 2 ? "excellente" : h < 5 ? "bonne" : h < 10 ? "moyenne" : "mauvaise";
+  const cap = d => ["N", "NE", "E", "SE", "S", "SO", "O", "NO"][((Math.floor((d + 22.5) / 45) % 8) + 8) % 8];
+  $("gpsInfos").innerHTML = lignes([
+    ["Position", g.fix == 1 ? "trouvée" : "en recherche"],
+    ["Latitude", nombre(g.lat, 6)], ["Longitude", nombre(g.lon, 6)],
+    ["Vitesse", nombre(g.vit, 1) + " km/h (max " + nombre(g.vmax, 0) + ")"],
+    ["Cap", nombre(g.cap, 0) + "° " + cap(g.cap || 0)],
+    ["Altitude", nombre(g.alt, 0) + " m"],
+    ["Satellites", `${g.sat ?? 0} (GPS ${g.s_gps ?? 0}, Glonass ${g.s_glo ?? 0}, Galileo ${g.s_gal ?? 0}, Beidou ${g.s_bds ?? 0})`],
+    ["Précision (HDOP)", nombre(g.hdop, 1) + " · " + qualite(g.hdop || 0)],
+    ["Heure UTC", g.utc ? new Date(g.utc * 1000).toLocaleString("fr-FR") : "—"],
+    g.age >= 0 && ["Âge de la position", g.age + " s"],
+  ]);
+  $("gpsCarte").href = `https://www.google.com/maps?q=${g.lat},${g.lon}`;
+  courbe("cAltitude", H.alt, "v", "#4aa3ff", "m");
+  afficherLaCarte(g);
+}
+
+// ─────────────────────────────── Carte (Leaflet servi par le module) ───────────────────────────────
+// Chaque tuile est d'abord demandée au module (carte SD). Si elle n'y est pas, elle est chargée sur
+// OpenStreetMap par la connexion Internet du téléphone (4G), puis envoyée au module pour la prochaine fois.
+let carte = null, traceSurLaCarte = null, motoSurLaCarte = null, chargementLeaflet = null;
+const tuilesAGarder = [];
+let tuilesGardees = 0, tuilesEnLigne = 0, tuilesManquantes = 0, envoiDeTuilesEnCours = false;
+$("carteGarder").checked = localStorage.getItem("carteGarder") !== "0";
+$("carteGarder").onchange = e => localStorage.setItem("carteGarder", e.target.checked ? "1" : "0");
+
+function chargerLeaflet() {
+  if (!chargementLeaflet) chargementLeaflet = new Promise((ok, ko) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/leaflet.css"; document.head.appendChild(css);
+    const js = document.createElement("script"); js.src = "/leaflet.js"; js.onload = ok; js.onerror = ko; document.head.appendChild(js);
+  });
+  return chargementLeaflet;
+}
+
+function infoCarte() {
+  txt("carteInfo", `Tuiles : ${tuilesEnLigne} chargées par Internet, ${tuilesGardees} gardées sur la SD` +
+      (tuilesManquantes ? `, ${tuilesManquantes} introuvables (ni SD ni Internet)` : "") + (tuilesAGarder.length ? `, ${tuilesAGarder.length} en attente` : ""));
+}
+
+async function garderLesTuiles() {
+  if (envoiDeTuilesEnCours) return;
+  envoiDeTuilesEnCours = true;
+  while (tuilesAGarder.length) {
+    if (envoiEnCours) { await attendre(500); continue; }
+    const { z, x, y, image } = tuilesAGarder.shift();
+    const f = new FormData();
+    f.append("fichier", image, y + ".png");
+    try {
+      const r = await fetch(`/fichier?chemin=${encodeURIComponent(`/cartes/${z}/${x}/${y}.png`)}`, { method: "POST", body: f });
+      if (r.ok) tuilesGardees++;
+    } catch (e) { await attendre(2000); }
+    infoCarte();
+  }
+  envoiDeTuilesEnCours = false;
+}
+
+function creerLaCarte() {
+  const Couche = L.TileLayer.extend({
+    createTile(c, fini) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.onload = () => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); fini(null, img); };
+      img.onerror = () => {
+        if (img.dataset.essai) { tuilesManquantes++; infoCarte(); fini(new Error("tuile"), img); return; }
+        img.dataset.essai = "internet";
+        fetch(`https://tile.openstreetmap.org/${c.z}/${c.x}/${c.y}.png`)
+          .then(r => r.ok ? r.blob() : Promise.reject(r.status))
+          .then(image => {
+            tuilesEnLigne++;
+            if ($("carteGarder").checked && tuilesAGarder.length < 400) { tuilesAGarder.push({ z: c.z, x: c.x, y: c.y, image }); garderLesTuiles(); }
+            infoCarte();
+            img.src = URL.createObjectURL(image);
+          })
+          .catch(() => { tuilesManquantes++; infoCarte(); fini(new Error("tuile"), img); });
+      };
+      img.src = `/tuiles/${c.z}/${c.x}/${c.y}.png`;
+      return img;
+    },
+  });
+  carte = L.map("carteGps", { zoomControl: true, attributionControl: true }).setView([46.6, 2.4], 6);
+  new Couche("", { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(carte);
+  traceSurLaCarte = L.polyline([], { color: "#ff8a1f", weight: 4 }).addTo(carte);
+  motoSurLaCarte = L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 2, fillColor: "#3ecf6e", fillOpacity: 1 });
+  carte.on("dragstart", () => { $("carteSuivre").checked = false; });
+}
+
+let premierePosition = true;
+function afficherLaCarte(g) {
+  if (!carte) {
+    chargerLeaflet().then(() => { if (!carte) { creerLaCarte(); dessiner(); } }).catch(() => txt("carteInfo", "Carte indisponible"));
+    return;
+  }
+  carte.invalidateSize();
+  traceSurLaCarte.setLatLngs(H.pos.map(p => [p.lat, p.lon]));
+  if (g && g.fix == 1) {
+    motoSurLaCarte.setLatLng([g.lat, g.lon]);
+    if (!carte.hasLayer(motoSurLaCarte)) motoSurLaCarte.addTo(carte);
+    if (premierePosition) { premierePosition = false; carte.setView([g.lat, g.lon], 15); }
+    else if ($("carteSuivre").checked) carte.panTo([g.lat, g.lon], { animate: false });
+  }
+}
+
+function partagerPosition() {
+  const g = E.gps;
+  if (!g || g.fix != 1) { toast("Pas de position", true); return; }
+  const t = `https://www.google.com/maps?q=${g.lat},${g.lon}`;
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast("Lien copié"), () => prompt("Lien :", t));
+  else prompt("Lien :", t);
+}
+
+const NOMS_CAN = [["rpm", "Régime", "tr/min", 0], ["vit", "Vitesse", "km/h", 0], ["vav", "Vitesse roue avant", "km/h", 0],
+  ["pat", "Patinage", "%", 0], ["rap", "Rapport", "", -1], ["pap", "Papillon", "%", 0], ["cpl", "Couple", "%", 0],
+  ["tmot", "Moteur", "°C", 0], ["carb", "Carburant", "%", 0], ["auto", "Autonomie", "km", 0], ["debit", "Débit carburant", "L/h", 1],
+  ["conso", "Conso instantanée", "L/100", 1], ["cmoy", "Conso moyenne", "L/100", 1], ["bat", "Batterie moto", "V", 1],
+  ["text", "Extérieur", "°C", 0], ["odo", "Compteur", "km", 0], ["trip", "Trip", "km", 1], ["pav", "Pression avant", "bar", 2],
+  ["par", "Pression arrière", "bar", 2], ["tpav", "Pneu avant", "°C", 0], ["tpar", "Pneu arrière", "°C", 0]];
+const VOYANTS_CAN = [["frein", "Frein"], ["embr", "Embrayage"], ["regul", "Régulateur"], ["coupe", "Coupe-circuit RUN"],
+  ["beq", "Béquille"], ["clig", "◀ Clignotant"], ["clid", "Clignotant ▶"], ["warn", "Warning"], ["croi", "Croisement"], ["route", "Route"]];
+
+function ecranMoto() {
+  const c = E.can;
+  if (!c) { $("canEtat").innerHTML = '<p class="aide">En attente du module…</p>'; return; }
+  const etats = { actif: "actif, trames reçues", silence: "aucune trame (moto coupée ?)", recherche: "recherche de la vitesse du bus…", absent: "désactivé ou non branché" };
+  $("canEtat").innerHTML = lignes([
+    ["État", etats[c.etat] || c.etat], ["Vitesse", c.kbps ? c.kbps + " kbit/s" : "—"], ["Trames/s", c.tps ?? 0],
+    ["Total", c.total ?? 0], ["Erreurs", c.err ?? 0], ["Identifiants vus", c.ids ?? 0],
+    c.tx < 0 && ["Broches", "non câblées (BROCHE_CAN_TX/RX = -1)"], c.fichier && ["Fichier", c.fichier], c.pb && ["Problème", c.pb],
+  ]);
+  const v = c.v || {};
+  $("canTuiles").innerHTML = NOMS_CAN.map(([k, n, u, d]) => tuile(n, v[k] === undefined ? "—" : d < 0 ? echapper(v[k]) : nombre(v[k], d), u)).join("");
+  $("canVoyants").innerHTML = VOYANTS_CAN.map(([k, n]) => `<span class="voyant ${v[k] == 1 ? "on" : ""}">${n}</span>`).join("")
+    + (v.chute !== undefined ? `<span class="voyant ${v.chute ? "alerte" : ""}">Chute</span>` : "")
+    + (v.obd == 1 ? '<span class="voyant on">OBD</span>' : "");
+  const d = c.dtc || [];
+  $("canDefauts").innerHTML = d.length ? "<table><tr><th>SPN</th><th>FMI</th><th>Fois</th><th>Source</th></tr>" +
+    d.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td><td>${x[2]}</td><td>${x[3]}</td></tr>`).join("") + "</table>" : "Aucun";
+  if (document.activeElement !== $("canVitesse")) $("canVitesse").value = String(c.reglage ?? 0);
+  $("canEnr").checked = c.enr == 1;
+  if (tramesCan.length) $("canTrames").innerHTML = "<table><tr><th>ID</th><th>Long.</th><th>Nombre</th><th>Données</th><th>Âge</th></tr>" +
+    tramesCan.map(t => `<tr class="mono"><td>${echapper(t[0])}</td><td>${t[2]}</td><td>${t[3]}</td><td>${echapper(t[4])}</td><td>${t[5]} s</td></tr>`).join("") + "</table>";
+}
+
+let dtmfPret = false;
+function ecranTel() {
+  if (!dtmfPret) {
+    dtmfPret = true;
+    $("dtmf").innerHTML = "123456789*0#".split("").map(k => `<button onclick="cmd('DTMF ${k}')" style="min-width:42px">${k}</button>`).join("");
+  }
+  const a = E.appel, s = E.sim, r = E["4g"], c = E.carte;
+  if (a) {
+    const etats = ["Aucun appel", "📳 Ça sonne", "Numérotation…", "📞 En communication"];
+    txt("appelEtat", (etats[a.etat] || "") + (a.num ? " · " + a.num : "") + (a.etat == 3 ? " · " + duree(a.duree || 0) : ""));
+    if (document.activeElement !== $("micGain")) { $("micGain").value = a.micg ?? 3; txt("micGainVal", a.micg ?? 3); }
+    $("micMuet").checked = a.muet == 1;
+    $("appelAuto").checked = a.auto == 1;
+  }
+  if (s) {
+    if (document.activeElement !== $("alerteNumero") && !$("alerteNumero").dataset.vu) { $("alerteNumero").value = s.alerte_num || ""; $("alerteNumero").dataset.vu = 1; }
+    $("alertes").checked = s.alertes == 1; $("alDem").checked = s.al_dem == 1; $("alPos").checked = s.al_pos == 1; $("alDep").checked = s.al_dep == 1;
+  }
+  if (c && document.activeElement !== $("volume")) { $("volume").value = c.vol ?? 3; txt("volVal", c.vol ?? 3); }
+  $("simInfos").innerHTML = lignes([
+    s && ["Modem", `${s.modele || "?"} ${s.logiciel || ""}`], s && ["SIM", s.etat], s && s.num && ["Numéro", s.num],
+    s && ["Voix", s.voix == 1 ? "oui" : "non annoncée"], r && ["Opérateur", r.op || "—"], r && ["Réseau", `${r.techno || "—"} ${r.bande || ""}`],
+    r && ["Signal", `${r.sig ?? 0} % (${r.dbm ?? "?"} dBm, RSRP ${r.rsrp ?? "?"})`], r && r.ip && ["Adresse IP", r.ip],
+    r && ["Inscription", { 1: "inscrit", 5: "itinérance", 2: "recherche…", 3: "refusée" }[r.inscr] || "non inscrit"],
+    s && ["IMEI", s.imei], s && ["ICCID", s.iccid],
+  ]) || '<p class="aide">En attente du modem…</p>';
+  $("smsListe").innerHTML = smsListe.slice().reverse().map(m => `<div class="sms"><div class="de"><span>${echapper(m.de)}</span><span>${echapper(m.date || "")}</span></div>
+    <div>${echapper(m.txt)}</div>${m.i !== undefined ? `<div class="boutons"><button onclick="repondreSms('${echapper(m.de)}')">Répondre</button>
+    <button class="danger" onclick="supprimerSms(${Number(m.i)})">Supprimer</button></div>` : ""}</div>`).join("") || '<p class="aide">Aucun SMS affiché.</p>';
+}
+function envoyerSms() {
+  if (!val("smsNumero") || !val("smsTexte")) { toast("Numéro et message obligatoires", true); return; }
+  cmd("SMS_ENVOYER " + val("smsNumero") + "|" + $("smsTexte").value.replace(/\n/g, " "));
+  $("smsTexte").value = "";
+}
+function listerSms() { smsListe = []; cmd("SMS_LISTE"); }
+function repondreSms(n) { $("smsNumero").value = n; $("smsTexte").focus(); }
+function supprimerSms(i) { if (confirm("Supprimer ce SMS de la SIM ?")) { smsListe = smsListe.filter(s => s.i !== i); cmd("SMS_SUPPRIMER " + i); dessiner(); } }
+
+const TAILLES = ["96 × 96", "160 × 120", "176 × 144", "240 × 176", "240 × 240", "320 × 240", "400 × 296", "480 × 320", "640 × 480",
+  "800 × 600", "1024 × 768", "1280 × 720", "1280 × 1024", "1600 × 1200"];
+const REGLAGES_CAMERA = [
+  ["taille", "Résolution", 0, 13, TAILLES], ["qualite", "Compression JPEG (4 = meilleure)", 4, 63], ["lum", "Luminosité", -2, 2],
+  ["contraste", "Contraste", -2, 2], ["satur", "Saturation", -2, 2], ["nettete", "Netteté", -2, 2], ["debruit", "Réduction du bruit", 0, 8],
+  ["effet", "Effet", 0, 6, ["Aucun", "Négatif", "Noir et blanc", "Rouge", "Vert", "Bleu", "Sépia"]],
+  ["awb", "Balance des blancs auto"], ["awb_gain", "Gain de la balance des blancs"],
+  ["wb_mode", "Éclairage", 0, 4, ["Automatique", "Soleil", "Nuageux", "Bureau", "Maison"]],
+  ["aec", "Exposition auto"], ["aec2", "Exposition auto avancée (DSP)"], ["ae_niv", "Correction d'exposition", -2, 2],
+  ["aec_val", "Exposition manuelle", 0, 1200], ["agc", "Gain auto"], ["gain_max", "Gain maximum", 0, 6, ["2x", "4x", "8x", "16x", "32x", "64x", "128x"]],
+  ["agc_gain", "Gain manuel", 0, 30], ["bpc", "Correction pixels noirs"], ["wpc", "Correction pixels blancs"], ["gamma", "Gamma"],
+  ["lenc", "Correction de l'objectif"], ["dcw", "Réduction de taille (DCW)"], ["miroir", "Miroir"], ["retourne", "Retourner"],
+  ["mire", "Mire de test"], ["jeter", "Images jetées avant la photo", 0, 10]];
+let reglagesCameraConstruits = false;
+function ecranPhoto() {
+  const c = E.camera, carte = E.carte, p = E.photo;
+  txt("camEtat", "Caméra : " + (carte ? carte.camera : "?") + (c && c.capteur ? " · capteur " + c.capteur : ""));
+  if (p && p.ok && $("photoImage").dataset.chemin !== p.chemin) {
+    $("photoImage").dataset.chemin = p.chemin;
+    $("photoImage").src = "/fichier?chemin=" + encodeURIComponent(p.chemin);
+    $("photoImage").style.display = "block";
+    $("photoInfo").innerHTML = `${echapper(p.chemin)} · ${taille(p.taille || 0)} · <a href="/fichier?dl=1&chemin=${encodeURIComponent(p.chemin)}" style="color:var(--info)">télécharger</a>`;
+  }
+  if (!c) { $("camReglages").innerHTML = '<p class="aide">En attente des réglages…</p>'; return; }
+  const r = c.r || {}, ns = c.ns || [];
+  if (!reglagesCameraConstruits) {
+    reglagesCameraConstruits = true;
+    $("camReglages").innerHTML = REGLAGES_CAMERA.map(([k, n, min, max, choix]) => {
+      if (min === undefined) return `<label class="case"><input type="checkbox" id="cam_${k}" onchange="cmd('CAMERA_REGLER ${k}|'+(this.checked?1:0))">${n}</label>`;
+      if (choix) return `<label>${n}</label><select id="cam_${k}" onchange="cmd('CAMERA_REGLER ${k}|'+this.value)">${choix.map((t, i) => `<option value="${i + min}">${t}</option>`).join("")}</select>`;
+      return `<label>${n} : <b id="camv_${k}"></b></label><input type="range" id="cam_${k}" min="${min}" max="${max}" onchange="cmd('CAMERA_REGLER ${k}|'+this.value)" oninput="txt('camv_${k}',this.value)">`;
+    }).join("");
+  }
+  for (const [k, , min, max] of REGLAGES_CAMERA) {
+    const e = $("cam_" + k); if (!e || document.activeElement === e) continue;
+    e.disabled = ns.includes(k);
+    if (r[k] === undefined) continue;
+    if (e.type === "checkbox") e.checked = r[k] == 1; else e.value = r[k];
+    if (k === "taille") [...e.options].forEach((o, i) => o.disabled = i > (c.tmax ?? 13));
+    if ($("camv_" + k)) txt("camv_" + k, r[k]);
+  }
+}
+
+function ouvrirDossier(chemin) {
+  dossier = chemin || "/";
+  elements = [];
+  dossierLu = false;
+  txt("fDossier", dossier);
+  cmd("FICHIERS " + dossier);
+  dessiner();
+}
+function ecranFichiers() {
+  const c = E.carte;
+  txt("sdInfos", c ? (c.sd == 1 ? `Carte ${c.sd_type} · ${taille(c.sd_util || 0)} utilisés sur ${taille(c.sd_total || 0)}` : "Pas de carte SD") : "");
+  const tri = elements.slice().sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]));
+  $("fListe").innerHTML = tri.map(([nom, estDossier, t, date]) => {
+    const ch = joindre(dossier, nom), e = encodeURIComponent(ch), q = echapper(JSON.stringify(ch));
+    const quand = date > 100000 ? new Date(date * 1000).toLocaleString("fr-FR") : "";
+    return estDossier
+      ? `<div class="el"><span>📁</span><span class="nom" onclick='ouvrirDossier(${q})'>${echapper(nom)}</span>
+         <button onclick='renommer(${q})'>✏️</button><button class="danger" onclick='supprimer(${q})'>🗑</button></div>`
+      : `<div class="el"><span>📄</span><a class="nom" href="/fichier?chemin=${e}" target="_blank" style="color:var(--texte)">${echapper(nom)}<small>${taille(t)} ${quand}</small></a>
+         <a class="bouton" href="/fichier?dl=1&chemin=${e}">⬇</a><button onclick='renommer(${q})'>✏️</button><button class="danger" onclick='supprimer(${q})'>🗑</button></div>`;
+  }).join("") || `<p class="aide">${dossierLu ? "Dossier vide" : "Lecture…"}</p>`;
+}
+function creerDossier() {
+  const n = prompt("Nom du nouveau dossier :");
+  if (n) { cmd("DOSSIER_CREER " + joindre(dossier, n)); setTimeout(() => ouvrirDossier(dossier), 800); }
+}
+function renommer(ch) {
+  const n = prompt("Nouveau chemin :", ch);
+  if (n && n !== ch) { cmd("FICHIER_RENOMMER " + ch + "|" + n); setTimeout(() => ouvrirDossier(dossier), 800); }
+}
+function supprimer(ch) {
+  if (confirm("Supprimer " + ch + " ?")) { cmd("FICHIER_SUPPRIMER " + ch); setTimeout(() => ouvrirDossier(dossier), 800); }
+}
+function envoyerAvecProgression(adresse, champ, fichier, barre, progression) {
+  return new Promise(resoudre => {
+    const x = new XMLHttpRequest(), f = new FormData();
+    f.append(champ, fichier, fichier.name);
+    x.open("POST", adresse);
+    $(barre).style.display = "block";
+    x.upload.onprogress = e => { if (e.lengthComputable) $(progression).style.width = (100 * e.loaded / e.total) + "%"; };
+    x.onload = () => resoudre({ ok: x.status === 200, texte: x.responseText });
+    x.onerror = () => resoudre({ ok: false, texte: "Liaison coupée pendant l'envoi" });
+    envoiEnCours = true;
+    x.send(f);
+  }).finally(() => { envoiEnCours = false; });
+}
+async function envoyerFichier(champ) {
+  const f = champ.files[0]; if (!f) return;
+  const r = await envoyerAvecProgression("/fichier?chemin=" + encodeURIComponent(joindre(dossier, f.name)), "fichier", f, "fProgBarre", "fProg");
+  toast(r.ok ? "Fichier envoyé" : "Échec : " + r.texte, !r.ok);
+  $("fProgBarre").style.display = "none"; champ.value = "";
+  ouvrirDossier(dossier);
+}
+
+let animationsConstruites = "";
+function ecranLed() {
+  const n = E.neo; if (!n) return;
+  txt("neoEtat", (n.allumee == 1 ? "Allumée" : "Éteinte") + " · " + (n.nom || ""));
+  if (document.activeElement !== $("lum")) { $("lum").value = n.lum ?? 0; txt("lumVal", n.lum ?? 0); }
+  const noms = (n.noms || []).join("|");
+  if (noms !== animationsConstruites) {
+    animationsConstruites = noms;
+    $("neoListe").innerHTML = (n.noms || []).map((t, i) => `<button id="neo_${i}" onclick="cmd('NEO ${i}')">${echapper(t)}</button>`).join("");
+  }
+  (n.noms || []).forEach((t, i) => $("neo_" + i).className = i === n.num ? "principal" : "");
+}
+
+function ecranSynchro() {
+  const s = E.synchro, t = E.wifi_test;
+  if (s) {
+    $("syEtat").innerHTML = lignes([
+      ["État", (s.encours == 1 ? "⏳ " : "") + (s.etat || "—")], s.err && ["Dernière erreur", s.err],
+      ["Dernière synchro", s.der ? new Date(s.der * 1000).toLocaleString("fr-FR") : "jamais"],
+      ["Wi-Fi de la maison", s.ssid ? s.ssid + (s.mdp == 1 ? " (mot de passe enregistré)" : "") : "non réglé"],
+      ["Google", (s.g_id == 1 ? "client ✓" : "client ✗") + " · " + (s.g_jeton == 1 ? "jeton ✓" : "jeton ✗")],
+      ["Envoyés", `${s.n_j ?? 0} lignes de journal, ${s.n_g ?? 0} positions, ${s.n_p ?? 0} photos, ${s.n_c ?? 0} fichiers CAN`],
+    ]);
+    $("syActive").checked = s.actif == 1;
+    if (document.activeElement !== $("syCan")) $("syCan").value = String(s.can ?? 1);
+    if (!$("syNom").dataset.vu) { $("syNom").value = s.ssid || ""; $("syApi").value = s.api || ""; $("syNom").dataset.vu = 1; }
+  }
+  if (t) txt("syTest", t.etat >= 0 ? (t.etat == 2 ? "⏳ " : t.etat == 1 ? "✓ " : "✗ ") + t.msg : "");
+}
+
+function afficherJournal() {
+  const e = $("jTexte");
+  e.textContent = journal.join("\n");
+  if ($("jDefile").checked) e.scrollTop = e.scrollHeight;
+}
+function copierJournal() {
+  const t = journal.join("\n");
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast("Journal copié"));
+  else { const z = document.createElement("textarea"); z.value = t; document.body.appendChild(z); z.select(); document.execCommand("copy"); z.remove(); toast("Journal copié"); }
+}
+
+function ecranSysteme() {
+  const s = E.sys, m = E.mem, b = E.bat, c = E.carte;
+  $("sysInfos").innerHTML = s ? lignes([
+    ["Firmware", s.fw + " (" + s.build + ")"], ["Carte", (c ? c.version : s.carte) || "?"], ["Puce", `${s.puce} rév. ${s.rev}, ${s.coeurs} cœurs, ${s.mhz} MHz`],
+    ["Température", nombre(s.temp, 1) + " °C"], ["Allumé depuis", duree(s.up || 0)], ["Démarrages", s.boots],
+    ["Raison du dernier démarrage", s.reset], ["Partition", s.part], ["Programme", `${taille(s.prog || 0)} (place libre ${taille(s.prog_libre || 0)})`],
+    ["Flash", `${taille(s.flash || 0)} à ${s.flash_mhz} MHz`], ["SDK", s.sdk], ["Adresse MAC", s.mac], c && ["Heure", c.heure],
+  ]) : '<p class="aide">En attente…</p>';
+  $("memInfos").innerHTML = m ? lignes([
+    ["RAM interne libre", `${taille(m.ram_libre)} / ${taille(m.ram_total)} (min ${taille(m.ram_min)})`], ["Plus grand bloc", taille(m.ram_bloc)],
+    ["PSRAM libre", `${taille(m.psram_libre)} / ${taille(m.psram_total)}`],
+  ]) : "";
+  $("batInfos").innerHTML = b ? lignes([
+    ["Jauge", b.ok == 1 ? "présente" : "absente"], ["Tension", nombre(b.v, 3) + " V"], ["Charge", nombre(b.pct, 1) + " %"],
+    ["Variation", nombre(b.taux, 1) + " %/h"], ["État", b.pleine == 1 ? "pleine" : b.charge == 1 ? "en charge" : "sur batterie"],
+    ["Source", b.source || "—"], b.autonomie >= 0 && ["Autonomie", nombre(b.autonomie, 1) + " h"],
+  ]) : "";
+  if (taches.length) $("tachesInfos").innerHTML = "<table><tr><th>Tâche</th><th>Pile</th><th>Reste</th><th>Prio.</th><th>Cœur</th></tr>" +
+    taches.map(t => `<tr><td>${echapper(t[0])}</td><td>${t[1]}</td><td style="color:${t[2] < 600 ? "var(--ko)" : "inherit"}">${t[2]}</td><td>${t[3]}</td><td>${t[4]}</td></tr>`).join("") + "</table>";
+  if (E.plantage) txt("plantage", E.plantage.txt || "Aucun");
+}
+
+async function mettreAJour() {
+  const f = $("fwFichier").files[0];
+  if (!f) { toast("Choisis d'abord firmware.bin", true); return; }
+  const debut = new Uint8Array(await f.slice(0, 48).arrayBuffer());
+  const magique = debut[32] | debut[33] << 8 | debut[34] << 16 | debut[35] << 24;
+  if (debut[0] !== 0xE9) { toast("Ce fichier n'est pas un firmware ESP32", true); return; }
+  if ((magique >>> 0) !== 0xABCD5432) { toast("C'est l'image complète pour le flash USB : choisis firmware.bin", true); return; }
+  if (!confirm(`Envoyer ${f.name} (${taille(f.size)}) et redémarrer le module ?`)) return;
+  txt("fwInfo", "Envoi en cours… ne quitte pas la page.");
+  const r = await envoyerAvecProgression("/firmware", "firmware", f, "fwProgBarre", "fwProg");
+  if (r.ok) { txt("fwInfo", "✓ Firmware installé. Le module redémarre, la page se reconnecte toute seule."); dernierNumero = 0; }
+  else { txt("fwInfo", "✗ Refusé : " + r.texte); $("fwProgBarre").style.display = "none"; }
+}
+
+// ─────────────────────────────── Mot de passe du Wi-Fi ───────────────────────────────
+async function changerMdp(premiereFois) {
+  const n1 = $(premiereFois ? "porteMdp1" : "mdp1").value, n2 = $(premiereFois ? "porteMdp2" : "mdp2").value;
+  if (n1.length < 8) { toast("8 caractères minimum", true); return; }
+  if (n1 !== n2) { toast("Les deux mots de passe sont différents", true); return; }
+  const corps = "nouveau=" + encodeURIComponent(n1) + (premiereFois ? "" : "&actuel=" + encodeURIComponent($("mdpActuel").value));
+  try {
+    const r = await fetch("/api/motdepasse", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corps });
+    const t = await r.text();
+    if (!r.ok) { toast(t, true); return; }
+    if (premiereFois) {
+      $("porteFormulaire").style.display = "none"; $("porteFin").style.display = "block"; txt("porteMessage", "✓ " + t);
+    } else { txt("mdpInfo", "✓ " + t); toast("Mot de passe changé"); ["mdpActuel", "mdp1", "mdp2"].forEach(i => $(i).value = ""); }
+    setTimeout(attendreLeRetour, 6000);
+  } catch (e) { toast("Module injoignable", true); }
+}
+async function attendreLeRetour() {
+  try { const r = await fetch("/api/acces", { cache: "no-store" }); if (r.ok) { location.reload(); return; } } catch (e) {}
+  setTimeout(attendreLeRetour, 3000);
+}
+async function verifierAcces() {
+  try {
+    const r = await fetch("/api/acces", { cache: "no-store" });
+    const a = await r.json();
+    $("porte").style.display = a.changer ? "block" : "none";
+    if (a.changer) { setTimeout(() => $("porteMdp1").focus(), 100); return; }
+    if (!relevePrete) { relevePrete = true; relever(); choisirOnglet(ongletActif); }
+  } catch (e) { setTimeout(verifierAcces, 2000); }
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) dessiner(); });
+choisirOnglet(ongletActif in Object.fromEntries(ONGLETS) ? ongletActif : "bord");
+verifierAcces();
+</script>
+</body>
+</html>

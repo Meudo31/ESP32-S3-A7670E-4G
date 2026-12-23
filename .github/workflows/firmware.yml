@@ -5,6 +5,8 @@ on:
     paths:
       - "src/**"
       - "include/**"
+      - "web/**"
+      - "outils/**"
       - "platformio.ini"
       - "partitions_moto.csv"
       - ".github/workflows/firmware.yml"
@@ -12,6 +14,8 @@ on:
     paths:
       - "src/**"
       - "include/**"
+      - "web/**"
+      - "outils/**"
       - "platformio.ini"
       - "partitions_moto.csv"
       - ".github/workflows/firmware.yml"
