@@ -54,9 +54,9 @@ enum class TypeDeModule(
     ),
     INDICATEUR_DE_DIRECTIONS(
         "Indicateur de directions",
-        "Flèches de guidage sur la moto.",
+        "Écran rond : la prochaine manœuvre de Google Maps et sa distance. Le téléphone lui envoie le guidage, même appli fermée.",
         Icons.Filled.TurnRight,
-        pret = false,
+        pret = true,
     ),
     INTERCOM(
         "Intercom moto",

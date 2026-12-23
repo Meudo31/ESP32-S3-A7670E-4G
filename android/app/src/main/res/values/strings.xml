@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mes modules ESP32</string>
+    <string name="nom_indicateur">Indicateur de directions</string>
+    <string name="accessibility_description">Lit uniquement l\'écran de Google Maps pendant un guidage, pour récupérer les flèches de voies et le « puis » qui ne sont pas dans la notification. Rien n\'est enregistré ni envoyé ailleurs qu\'à l\'indicateur.</string>
 </resources>
