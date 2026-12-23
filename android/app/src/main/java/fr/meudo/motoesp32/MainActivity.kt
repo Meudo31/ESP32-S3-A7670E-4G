@@ -12,10 +12,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import fr.meudo.motoesp32.banc.BancActivity
+import fr.meudo.motoesp32.indicateur.IndicateurActivity
+import fr.meudo.motoesp32.intercom.EcranIntercom
 import fr.meudo.motoesp32.ui.AppliMoto
+import fr.meudo.motoesp32.ui.EcranAccueil
+import fr.meudo.motoesp32.ui.TypeDeModule
 import fr.meudo.motoesp32.ui.ThemeMoto
 
 class MainActivity : ComponentActivity() {
@@ -46,16 +52,42 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ThemeMoto {
-                AppliMoto(
-                    viewModel = viewModel,
-                    permissionsAccordees = permissionsAccordees,
-                    demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
-                    activerBluetooth = {
-                        demandeActivationBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-                    },
-                )
+                // Page d'accueil : la liste de tous les modules ; on ouvre ensuite la page du module choisi.
+                var moduleOuvert by rememberSaveable { mutableStateOf<TypeDeModule?>(null) }
+                when (moduleOuvert) {
+                    null -> EcranAccueil(ouvrir = { m -> if (!ouvrirDansSonEcran(m)) moduleOuvert = m })
+                    TypeDeModule.MOTO -> AppliMoto(
+                        viewModel = viewModel,
+                        permissionsAccordees = permissionsAccordees,
+                        demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
+                        activerBluetooth = {
+                            demandeActivationBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                        },
+                        retourAccueil = { moduleOuvert = null },
+                    )
+                    TypeDeModule.INTERCOM -> EcranIntercom(
+                        permissionsAccordees = permissionsAccordees,
+                        demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
+                        retourAccueil = { moduleOuvert = null },
+                    )
+                    // Modules pas encore écrits : la carte de l'accueil est grisée, on ne devrait pas arriver ici.
+                    else -> EcranAccueil(ouvrir = { m -> if (!ouvrirDansSonEcran(m)) moduleOuvert = m })
+                }
             }
         }
+    }
+
+    /** Modules qui ont leur propre écran Android (Activity) : on l'ouvre et on renvoie vrai. */
+    private fun ouvrirDansSonEcran(module: TypeDeModule): Boolean = when (module) {
+        TypeDeModule.INDICATEUR_DE_DIRECTIONS -> {
+            startActivity(Intent(this, IndicateurActivity::class.java))
+            true
+        }
+        TypeDeModule.TEST_BLUETOOTH_WIFI -> {
+            startActivity(Intent(this, BancActivity::class.java))
+            true
+        }
+        else -> false
     }
 
     override fun onResume() {

@@ -13,7 +13,32 @@
     <!-- Android 11 et moins -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- Sans limite de version : l'indicateur de directions envoie la position du téléphone -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Indicateur de directions : le téléphone annonce un service BLE que l'indicateur recherche,
+         lit la notification de guidage de Google Maps et envoie la position. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Test Bluetooth / Wi-Fi (ex-appli Banc test ESP32) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+    </queries>
 
     <!-- Tuiles de la carte OpenStreetMap -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -42,5 +67,56 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- ─── Test Bluetooth / Wi-Fi (ex-appli Banc test ESP32) ─── -->
+        <activity
+            android:name=".banc.BancActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
+
+        <!-- ─── Indicateur de directions (ex-appli Indicateur MAPs) ─── -->
+        <activity
+            android:name=".indicateur.IndicateurActivity"
+            android:exported="false"
+            android:theme="@style/Theme.IndicateurMaps" />
+        <activity
+            android:name=".indicateur.IndicateurReglagesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.IndicateurMaps"
+            android:parentActivityName=".indicateur.IndicateurActivity" />
+        <service
+            android:name=".indicateur.NavBleService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
+        <service
+            android:name=".indicateur.NavNotificationListener"
+            android:exported="true"
+            android:label="@string/nom_indicateur"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".indicateur.MapsScreenReader"
+            android:exported="true"
+            android:label="@string/nom_indicateur"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/maps_accessibility" />
+        </service>
+        <receiver
+            android:name=".indicateur.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

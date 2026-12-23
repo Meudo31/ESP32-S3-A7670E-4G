@@ -9,7 +9,7 @@
 :root{--fond:#0f1215;--carte:#1a1f25;--ligne:#2a313a;--texte:#e8ecf1;--doux:#9aa5b1;--accent:#ff8a1f;--ok:#3ecf6e;--ko:#ff5a52;--info:#4aa3ff}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{position:sticky;top:0;z-index:5;background:#111418;border-bottom:1px solid var(--ligne)}
+header{position:sticky;top:0;z-index:1100;background:#111418;border-bottom:1px solid var(--ligne)}
 .barre{display:flex;align-items:center;gap:8px;padding:8px 12px}
 .barre h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
 .pastilles{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -142,8 +142,14 @@ th{color:var(--doux);font-weight:500}
     </div>
   </div>
   <div class="carte">
-    <h2>Trace (5 dernières minutes)</h2>
-    <canvas id="cTrace" width="700" height="300" style="height:300px"></canvas>
+    <h2>Carte</h2>
+    <div id="carteGps" style="isolation:isolate;z-index:0;height:360px;border-radius:8px;background:#0b0d10"></div>
+    <label class="case"><input type="checkbox" id="carteSuivre" checked>Suivre la moto</label>
+    <label class="case"><input type="checkbox" id="carteGarder">Garder sur la carte SD les cartes chargées par Internet</label>
+    <div id="carteInfo" class="aide"></div>
+    <p class="aide">Les cartes viennent de la carte SD du module (dossier <span class="mono">/cartes</span>). Une zone absente est chargée
+      par la 4G du téléphone s'il en a, puis gardée sur la SD : pour préparer un trajet, parcours-le une fois sur la carte avec la 4G,
+      aux niveaux de zoom utiles. Si rien ne s'affiche avec la 4G, ouvre la page dans Chrome plutôt que dans la fenêtre « Se connecter au réseau ».</p>
   </div>
   <div class="carte">
     <h2>Altitude</h2>
@@ -501,6 +507,14 @@ function ajouterHistorique(liste, point) {
   while (liste.length && liste[0].t < limite) liste.shift();
 }
 
+// Trace sur la carte : un point tous les 10 m environ, 2 000 points au plus.
+function ajouterTrace(p) {
+  const d = H.pos[H.pos.length - 1];
+  if (d && Math.abs(d.lat - p.lat) < 0.0001 && Math.abs(d.lon - p.lon) < 0.0001) return;
+  H.pos.push(p);
+  if (H.pos.length > 2000) H.pos.shift();
+}
+
 function traiter(m) {
   const t = m.t;
   switch (t) {
@@ -542,7 +556,7 @@ function traiter(m) {
       if (m.fix == 1) {
         ajouterHistorique(H.vit, { t: Date.now(), v: m.vit });
         ajouterHistorique(H.alt, { t: Date.now(), v: m.alt });
-        ajouterHistorique(H.pos, { t: Date.now(), lat: m.lat, lon: m.lon });
+        ajouterTrace({ t: Date.now(), lat: m.lat, lon: m.lon });
       }
       break;
     default:
@@ -634,7 +648,7 @@ function ecranBord() {
 
 function ecranGps() {
   const g = E.gps;
-  if (!g) { $("gpsInfos").innerHTML = '<p class="aide">En attente du GPS…</p>'; return; }
+  if (!g) { $("gpsInfos").innerHTML = '<p class="aide">En attente du GPS…</p>'; afficherLaCarte(null); return; }
   const qualite = h => h <= 0 ? "inconnue" : h < 1 ? "idéale" : h < 2 ? "excellente" : h < 5 ? "bonne" : h < 10 ? "moyenne" : "mauvaise";
   const cap = d => ["N", "NE", "E", "SE", "S", "SO", "O", "NO"][((Math.floor((d + 22.5) / 45) % 8) + 8) % 8];
   $("gpsInfos").innerHTML = lignes([
@@ -650,22 +664,92 @@ function ecranGps() {
   ]);
   $("gpsCarte").href = `https://www.google.com/maps?q=${g.lat},${g.lon}`;
   courbe("cAltitude", H.alt, "v", "#4aa3ff", "m");
-  // Trace : points projetés à plat (suffisant pour quelques kilomètres)
-  const c = $("cTrace"), P = H.pos, [x, L, Ht] = toile(c);
-  x.clearRect(0, 0, L, Ht);
-  x.fillStyle = "#59626d"; x.font = "12px system-ui";
-  if (P.length < 2) { x.fillText("Pas encore de trace", 14, Ht / 2); return; }
-  const k = Math.cos(P[P.length - 1].lat * Math.PI / 180);
-  const xs = P.map(p => p.lon * k), ys = P.map(p => p.lat);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const e = Math.max(maxX - minX, maxY - minY, 0.0005);
-  const sc = Math.min(L, Ht) * 0.85 / e, ox = L / 2 - (minX + maxX) / 2 * sc, oy = Ht / 2 + (minY + maxY) / 2 * sc;
-  x.strokeStyle = "#ff8a1f"; x.lineWidth = 2; x.beginPath();
-  P.forEach((p, i) => { const px = ox + p.lon * k * sc, py = oy - p.lat * sc; i ? x.lineTo(px, py) : x.moveTo(px, py); });
-  x.stroke();
-  const d = P[P.length - 1];
-  x.fillStyle = "#3ecf6e"; x.beginPath(); x.arc(ox + d.lon * k * sc, oy - d.lat * sc, 5, 0, 7); x.fill();
-  x.fillStyle = "#59626d"; x.fillText(Math.round(e * 111000) + " m de large", 8, 16);
+  afficherLaCarte(g);
+}
+
+// ─────────────────────────────── Carte (Leaflet servi par le module) ───────────────────────────────
+// Chaque tuile est d'abord demandée au module (carte SD). Si elle n'y est pas, elle est chargée sur
+// OpenStreetMap par la connexion Internet du téléphone (4G), puis envoyée au module pour la prochaine fois.
+let carte = null, traceSurLaCarte = null, motoSurLaCarte = null, chargementLeaflet = null;
+const tuilesAGarder = [];
+let tuilesGardees = 0, tuilesEnLigne = 0, tuilesManquantes = 0, envoiDeTuilesEnCours = false;
+$("carteGarder").checked = localStorage.getItem("carteGarder") !== "0";
+$("carteGarder").onchange = e => localStorage.setItem("carteGarder", e.target.checked ? "1" : "0");
+
+function chargerLeaflet() {
+  if (!chargementLeaflet) chargementLeaflet = new Promise((ok, ko) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/leaflet.css"; document.head.appendChild(css);
+    const js = document.createElement("script"); js.src = "/leaflet.js"; js.onload = ok; js.onerror = ko; document.head.appendChild(js);
+  });
+  return chargementLeaflet;
+}
+
+function infoCarte() {
+  txt("carteInfo", `Tuiles : ${tuilesEnLigne} chargées par Internet, ${tuilesGardees} gardées sur la SD` +
+      (tuilesManquantes ? `, ${tuilesManquantes} introuvables (ni SD ni Internet)` : "") + (tuilesAGarder.length ? `, ${tuilesAGarder.length} en attente` : ""));
+}
+
+async function garderLesTuiles() {
+  if (envoiDeTuilesEnCours) return;
+  envoiDeTuilesEnCours = true;
+  while (tuilesAGarder.length) {
+    if (envoiEnCours) { await attendre(500); continue; }
+    const { z, x, y, image } = tuilesAGarder.shift();
+    const f = new FormData();
+    f.append("fichier", image, y + ".png");
+    try {
+      const r = await fetch(`/fichier?chemin=${encodeURIComponent(`/cartes/${z}/${x}/${y}.png`)}`, { method: "POST", body: f });
+      if (r.ok) tuilesGardees++;
+    } catch (e) { await attendre(2000); }
+    infoCarte();
+  }
+  envoiDeTuilesEnCours = false;
+}
+
+function creerLaCarte() {
+  const Couche = L.TileLayer.extend({
+    createTile(c, fini) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.onload = () => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); fini(null, img); };
+      img.onerror = () => {
+        if (img.dataset.essai) { tuilesManquantes++; infoCarte(); fini(new Error("tuile"), img); return; }
+        img.dataset.essai = "internet";
+        fetch(`https://tile.openstreetmap.org/${c.z}/${c.x}/${c.y}.png`)
+          .then(r => r.ok ? r.blob() : Promise.reject(r.status))
+          .then(image => {
+            tuilesEnLigne++;
+            if ($("carteGarder").checked && tuilesAGarder.length < 400) { tuilesAGarder.push({ z: c.z, x: c.x, y: c.y, image }); garderLesTuiles(); }
+            infoCarte();
+            img.src = URL.createObjectURL(image);
+          })
+          .catch(() => { tuilesManquantes++; infoCarte(); fini(new Error("tuile"), img); });
+      };
+      img.src = `/tuiles/${c.z}/${c.x}/${c.y}.png`;
+      return img;
+    },
+  });
+  carte = L.map("carteGps", { zoomControl: true, attributionControl: true }).setView([46.6, 2.4], 6);
+  new Couche("", { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(carte);
+  traceSurLaCarte = L.polyline([], { color: "#ff8a1f", weight: 4 }).addTo(carte);
+  motoSurLaCarte = L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 2, fillColor: "#3ecf6e", fillOpacity: 1 });
+  carte.on("dragstart", () => { $("carteSuivre").checked = false; });
+}
+
+let premierePosition = true;
+function afficherLaCarte(g) {
+  if (!carte) {
+    chargerLeaflet().then(() => { if (!carte) { creerLaCarte(); dessiner(); } }).catch(() => txt("carteInfo", "Carte indisponible"));
+    return;
+  }
+  carte.invalidateSize();
+  traceSurLaCarte.setLatLngs(H.pos.map(p => [p.lat, p.lon]));
+  if (g && g.fix == 1) {
+    motoSurLaCarte.setLatLng([g.lat, g.lon]);
+    if (!carte.hasLayer(motoSurLaCarte)) motoSurLaCarte.addTo(carte);
+    if (premierePosition) { premierePosition = false; carte.setView([g.lat, g.lon], 15); }
+    else if ($("carteSuivre").checked) carte.panTo([g.lat, g.lon], { animate: false });
+  }
 }
 
 function partagerPosition() {

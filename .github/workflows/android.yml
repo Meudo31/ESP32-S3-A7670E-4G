@@ -29,6 +29,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Test Bluetooth / Wi-Fi : les firmwares du banc (dépôt public ESP32-Test-BLE-Wifi, branche export-binaires)
+      # sont embarqués dans l'APK, comme dans l'appli d'origine (assets/fw/<puce>.bin et <puce>-piege.bin).
+      - name: Firmwares du banc de test
+        run: |
+          mkdir -p app/src/main/assets/fw
+          for f in esp32 esp32c3 esp32s3 esp32c6; do
+            for v in "$f" "$f-piege"; do
+              curl -sSfL -o "app/src/main/assets/fw/$v.bin" \
+                "https://raw.githubusercontent.com/Meudo31/ESP32-Test-BLE-Wifi/export-binaires/binaires/ota/$v.bin" \
+                || echo "::warning::firmware du banc $v.bin introuvable"
+            done
+          done
+          ls -la app/src/main/assets/fw
+
       - name: Tests et compilation de l'APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 

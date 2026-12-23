@@ -1,5 +1,6 @@
 package fr.meudo.motoesp32.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cable
@@ -90,6 +93,7 @@ fun AppliMoto(
     permissionsAccordees: Boolean,
     demanderPermissions: () -> Unit,
     activerBluetooth: () -> Unit,
+    retourAccueil: () -> Unit,
 ) {
     val client = viewModel.client
     val etat by client.etat.collectAsStateWithLifecycle()
@@ -143,12 +147,21 @@ fun AppliMoto(
             snackbar.showSnackbar("⚠️ Le module a redémarré tout seul (${systeme.raisonRedemarrage})")
         }
     }
+    // Retour à l'accueil (liste des modules) : on se déconnecte de la moto, l'appli ne parle qu'à un module à la fois.
+    val quitter = {
+        client.arreterRecherche()
+        client.deconnecter()
+        viewModel.connexionAutomatiqueFaite = false
+        retourAccueil()
+    }
+    BackHandler(enabled = !tiroir.isOpen) { quitter() }
+
     ModalNavigationDrawer(
         drawerState = tiroir,
         gesturesEnabled = connecte,
         drawerContent = {
             ModalDrawerSheet {
-                Text("Moto ESP32", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                Text("Module moto", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
                 Text("Appli ${versionDeLAppli()}", Modifier.padding(start = 16.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall)
                 Ecran.entries.forEach { e ->
                     NavigationDrawerItem(
@@ -166,11 +179,15 @@ fun AppliMoto(
             topBar = {
                 TopAppBar(
                     navigationIcon = {
-                        if (connecte) IconButton(onClick = { portee.launch { tiroir.open() } }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                        if (connecte) {
+                            IconButton(onClick = { portee.launch { tiroir.open() } }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                        } else {
+                            IconButton(onClick = quitter) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Liste des modules") }
+                        }
                     },
                     title = {
                         Column {
-                            Text(if (connecte) ecran.titre else "Moto ESP32")
+                            Text(if (connecte) ecran.titre else "Module moto")
                             Text(texteEtat(etat), style = MaterialTheme.typography.bodySmall)
                         }
                     },
@@ -178,6 +195,9 @@ fun AppliMoto(
                         if (connecte) {
                             IconButton(onClick = { client.deconnecter() }) {
                                 Icon(Icons.Filled.LinkOff, contentDescription = "Déconnecter")
+                            }
+                            IconButton(onClick = quitter) {
+                                Icon(Icons.Filled.Home, contentDescription = "Liste des modules")
                             }
                         }
                     },

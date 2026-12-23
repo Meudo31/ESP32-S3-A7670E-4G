@@ -13,6 +13,8 @@
    boîte aux lettres (en PSRAM) que la page vient relever environ chaque seconde.
 
      GET  /                      la page (compressée, contenue dans le firmware)
+     GET  /leaflet.js, .css      bibliothèque de carte (contenue dans le firmware)
+     GET  /tuiles/z/x/y.png      tuile de carte lue dans /cartes/z/x/y.png sur la carte SD
      GET  /api/acces             {"changer":true|false,"wifi":"Moto_ESP32","fw":"0.8.0"}
      POST /api/motdepasse        actuel=...&nouveau=...  (change le mot de passe du Wi-Fi)
      GET  /api/messages?depuis=N {"n":prochain,"perdus":0|1,"plus":0|1,"m":[messages...]}
