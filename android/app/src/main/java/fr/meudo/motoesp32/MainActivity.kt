@@ -12,10 +12,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import fr.meudo.motoesp32.ui.AppliMoto
+import fr.meudo.motoesp32.ui.EcranAccueil
+import fr.meudo.motoesp32.ui.TypeDeModule
 import fr.meudo.motoesp32.ui.ThemeMoto
 
 class MainActivity : ComponentActivity() {
@@ -46,14 +49,22 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ThemeMoto {
-                AppliMoto(
-                    viewModel = viewModel,
-                    permissionsAccordees = permissionsAccordees,
-                    demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
-                    activerBluetooth = {
-                        demandeActivationBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-                    },
-                )
+                // Page d'accueil : la liste de tous les modules ; on ouvre ensuite la page du module choisi.
+                var moduleOuvert by rememberSaveable { mutableStateOf<TypeDeModule?>(null) }
+                when (moduleOuvert) {
+                    null -> EcranAccueil(ouvrir = { moduleOuvert = it })
+                    TypeDeModule.MOTO -> AppliMoto(
+                        viewModel = viewModel,
+                        permissionsAccordees = permissionsAccordees,
+                        demanderPermissions = { demandePermissions.launch(permissionsNecessaires) },
+                        activerBluetooth = {
+                            demandeActivationBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                        },
+                        retourAccueil = { moduleOuvert = null },
+                    )
+                    // Modules pas encore écrits : la carte de l'accueil est grisée, on ne devrait pas arriver ici.
+                    else -> EcranAccueil(ouvrir = { moduleOuvert = it })
+                }
             }
         }
     }
