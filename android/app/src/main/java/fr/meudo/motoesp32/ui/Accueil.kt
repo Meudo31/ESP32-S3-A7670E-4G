@@ -72,9 +72,9 @@ enum class TypeDeModule(
     ),
     TEST_BLUETOOTH_WIFI(
         "Test Bluetooth / Wi-Fi",
-        "Mesure de la liaison avec le téléphone.",
+        "Banc d'essai : connexions, flux de données, mises à jour Bluetooth et Wi-Fi, transferts.",
         Icons.Filled.NetworkCheck,
-        pret = false,
+        pret = true,
     ),
 }
 

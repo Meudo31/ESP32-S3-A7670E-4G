@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import fr.meudo.motoesp32.banc.BancActivity
 import fr.meudo.motoesp32.indicateur.IndicateurActivity
 import fr.meudo.motoesp32.ui.AppliMoto
 import fr.meudo.motoesp32.ui.EcranAccueil
@@ -74,6 +75,10 @@ class MainActivity : ComponentActivity() {
     private fun ouvrirDansSonEcran(module: TypeDeModule): Boolean = when (module) {
         TypeDeModule.INDICATEUR_DE_DIRECTIONS -> {
             startActivity(Intent(this, IndicateurActivity::class.java))
+            true
+        }
+        TypeDeModule.TEST_BLUETOOTH_WIFI -> {
+            startActivity(Intent(this, BancActivity::class.java))
             true
         }
         else -> false
