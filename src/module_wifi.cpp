@@ -96,6 +96,10 @@ void recevoirUnMorceauDeFichier() {
             }
             recu.cheminTemporaire = recu.cheminFinal + ".part";
             recu.tampon = (uint8_t*)ps_malloc(TAILLE_DU_TAMPON);
+            {   // crée le dossier d'arrivée s'il n'existe pas (ex. /cartes/15/16584/ pour une tuile de carte)
+                const String dossier = recu.cheminFinal.substring(0, recu.cheminFinal.lastIndexOf('/'));
+                if (dossier.length() > 0) creerUnDossier(dossier.c_str());
+            }
             supprimerFichierOuDossier(recu.cheminTemporaire.c_str());
             if (recu.tampon != nullptr && prendreLaCarteSD(8000)) {
                 recu.fichier = systemeDeFichiersDeLaCarteSD().open(recu.cheminTemporaire, FILE_WRITE);
@@ -164,13 +168,13 @@ const char* typeDuFichier(const String& chemin) {
     return "application/octet-stream";
 }
 
-void envoyerUnFichierAuTelephone() {
-    derniereActivite = millis();
-    if (accesRefuse()) { serveur.send(403, "text/plain", "Change d'abord le mot de passe du Wi-Fi"); return; }
-    const String chemin = serveur.arg("chemin");
+// Envoie un fichier de la carte SD. telechargement : le navigateur l'enregistre sous son nom.
+// dureeEnCacheS : combien de temps le navigateur peut le garder sans redemander (0 = toujours redemander).
+void envoyerUnFichierDeLaCarteSD(const String& chemin, bool telechargement, uint32_t dureeEnCacheS) {
     File fichier;
     if (prendreLaCarteSD(8000)) {
-        fichier = systemeDeFichiersDeLaCarteSD().open(chemin, FILE_READ);
+        // exists() d'abord : open() sur un fichier absent écrit une erreur sur le port série (une par tuile de carte !)
+        if (systemeDeFichiersDeLaCarteSD().exists(chemin)) fichier = systemeDeFichiersDeLaCarteSD().open(chemin, FILE_READ);
         rendreLaCarteSD();
     }
     if (!fichier || fichier.isDirectory()) {
@@ -184,10 +188,10 @@ void envoyerUnFichierAuTelephone() {
         serveur.send(500, "text/plain", "Mémoire insuffisante");
         return;
     }
-    if (serveur.hasArg("dl")) {   // téléchargement : le navigateur enregistre le fichier sous son nom
+    if (telechargement) {
         serveur.sendHeader("Content-Disposition", "attachment; filename=\"" + chemin.substring(chemin.lastIndexOf('/') + 1) + "\"");
     }
-    serveur.sendHeader("Cache-Control", "no-cache");
+    serveur.sendHeader("Cache-Control", dureeEnCacheS ? "max-age=" + String(dureeEnCacheS) : String("no-cache"));
     serveur.setContentLength(taille);
     serveur.send(200, typeDuFichier(chemin), "");
     size_t envoyes = 0;
@@ -204,7 +208,23 @@ void envoyerUnFichierAuTelephone() {
     }
     free(tampon);
     if (prendreLaCarteSD(8000)) { fichier.close(); rendreLaCarteSD(); }
-    ecrireDansLeJournal("[WIFI] Envoi de %s : %u / %u octets.", chemin.c_str(), (unsigned)envoyes, (unsigned)taille);
+    if (dureeEnCacheS == 0) ecrireDansLeJournal("[WIFI] Envoi de %s : %u / %u octets.", chemin.c_str(), (unsigned)envoyes, (unsigned)taille);
+}
+
+void envoyerUnFichierAuTelephone() {
+    derniereActivite = millis();
+    if (accesRefuse()) { serveur.send(403, "text/plain", "Change d'abord le mot de passe du Wi-Fi"); return; }
+    envoyerUnFichierDeLaCarteSD(serveur.arg("chemin"), serveur.hasArg("dl"), 0);
+}
+
+// Tuiles de la carte GPS : /tuiles/<zoom>/<x>/<y>.png est lu dans /cartes/<zoom>/<x>/<y>.png sur la carte SD.
+// Le navigateur les garde 30 jours. Une tuile absente répond 404 : la page la charge alors par Internet
+// (si le téléphone a la 4G) et l'enregistre ici pour la prochaine fois.
+void envoyerUneTuileDeCarte() {
+    if (accesRefuse()) { serveur.send(403, "text/plain", "Change d'abord le mot de passe du Wi-Fi"); return; }
+    const String chemin = "/cartes" + serveur.uri().substring(strlen("/tuiles"));
+    if (chemin.indexOf("..") >= 0) { serveur.send(400, "text/plain", "Chemin invalide"); return; }
+    envoyerUnFichierDeLaCarteSD(chemin, false, 30UL * 24 * 3600);
 }
 
 // ─────────────────────────────── Mise à jour du firmware ───────────────────────────────
@@ -270,7 +290,9 @@ void preparerLeServeur() {
     // Toute autre adresse (test d'Internet du téléphone, site tapé par erreur) renvoie vers la page :
     // c'est ce qui fait apparaître « Se connecter au réseau » sur le téléphone, qui ouvre alors la page.
     serveur.onNotFound([]() {
-        if (serveur.hostHeader() != ADRESSE_DE_LA_PAGE_WEB) {
+        if (serveur.uri().startsWith("/tuiles/") && serveur.method() == HTTP_GET) {
+            envoyerUneTuileDeCarte();
+        } else if (serveur.hostHeader() != ADRESSE_DE_LA_PAGE_WEB) {
             serveur.sendHeader("Location", "http://" ADRESSE_DE_LA_PAGE_WEB "/", true);
             serveur.send(302, "text/plain", "");
         } else {

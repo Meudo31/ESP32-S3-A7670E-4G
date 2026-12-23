@@ -6,7 +6,7 @@ prend des photos, enregistre tout sur la carte SD, écoute le bus CAN de la moto
 quand la moto rentre à la maison. Depuis le firmware 0.8.0, il se pilote depuis une **page web** servie par le module
 lui-même, sur son propre Wi-Fi (connexion directe téléphone ↔ module, sans box ni Internet) : plus besoin d'application.
 
-> 🚧 **Projet en cours.** Firmware **0.8.0** (page web), ancienne application **0.7.7**. Le firmware compile et la plupart des fonctions
+> 🚧 **Projet en cours.** Firmware **0.8.1** (page web), ancienne application **0.7.7**. Le firmware compile et la plupart des fonctions
 > tournent sur la carte, mais certaines restent à valider sur la moto (voir [À vérifier sur la carte](#à-vérifier-sur-la-carte)).
 
 ## Sommaire
@@ -150,7 +150,7 @@ La page est dans le firmware (source : [`web/index.html`](web/index.html), compr
 | Onglet | Contenu |
 |---|---|
 | **Tableau de bord** | Vitesse en grand (compteur de la moto si le bus CAN est branché, sinon GPS), batterie, satellites, 4G, courbe de vitesse, actions rapides |
-| **GPS** | Position, vitesse, cap, altitude, satellites par constellation, précision, trace des 5 dernières minutes, lien Google Maps |
+| **GPS** | Carte avec la moto et sa trace (marche sans Internet, voir ci-dessous), position, vitesse, cap, altitude, satellites, précision, lien Google Maps |
 | **Moto** | Bus CAN : régime, rapport, températures, carburant, voyants, codes défaut, trames vues, réglages |
 | **Téléphone** | Appels (clavier DTMF, gain et coupure du micro, décrochage automatique), SMS (envoi, lecture, suppression), alertes SMS, haut-parleur, SIM et 4G |
 | **Caméra** | Photo affichée dans la page, tous les réglages de l'image |
@@ -159,6 +159,12 @@ La page est dans le firmware (source : [`web/index.html`](web/index.html), compr
 | **Synchro** | Wi-Fi de la maison, compte Google, base facultative, test de connexion |
 | **Journal** | Journal du module en direct (copiable) |
 | **Système** | Infos du module, mémoire, batterie, tâches, dernier plantage, redémarrage, **mise à jour du firmware**, **mot de passe du Wi-Fi** |
+
+**Carte sans Internet (0.8.1)** : la page affiche les cartes rangées sur la carte SD du module, dans `/cartes/<zoom>/<x>/<y>.png`.
+Une zone absente est chargée sur OpenStreetMap par la 4G du téléphone (s'il en a), puis gardée sur la SD : il suffit de parcourir
+une fois un trajet sur la carte avec la 4G pour l'avoir ensuite partout, même sur une tablette sans SIM.
+Un fichier `.mbtiles` peut aussi être copié sur la SD avec `python outils/mbtiles_vers_carte_sd.py ma_region.mbtiles <lecteur SD>`.
+Si la carte reste vide avec la 4G, ouvrir la page dans Chrome plutôt que dans la fenêtre « Se connecter au réseau ».
 
 > ⚠️ Un **VPN actif** sur le téléphone empêche souvent d'atteindre `192.168.4.1` : le couper le temps d'utiliser la page.
 
