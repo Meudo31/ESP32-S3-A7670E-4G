@@ -36,6 +36,7 @@ Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** fai
 | Application Android | [MotoESP32.apk](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/appli-test/MotoESP32.apk) | À installer sur le téléphone (Android 8.0 minimum) |
 | Firmware pour mise à jour | [firmware.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/firmware.bin) | À envoyer **par l'application** (Wi-Fi ou Bluetooth), ou par USB à l'adresse `0x10000` |
 | Firmware complet | [firmware-complet-0x0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/firmware-complet-0x0.bin) | À écrire par USB **à l'adresse `0x0`** avec un outil web (ESPHome Web, Spacehuhn…) |
+| Appli FOTA ESP32 | [FotaESP32.apk](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/fota-test/FotaESP32.apk) | Mise à jour du firmware de **tous** les ESP32, dont ce module (voir plus bas) |
 | Morceaux séparés | [bootloader.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/bootloader.bin), [partitions.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/partitions.bin), [boot_app0.bin](https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/firmware-test/boot_app0.bin) | Pour esptool (`0x0`, `0x8000`, `0xe000`) |
 
 > ℹ️ Depuis la 0.8.0, l'application n'est plus nécessaire : tout se fait dans la page web du module (voir plus bas).
@@ -167,6 +168,14 @@ Un fichier `.mbtiles` peut aussi être copié sur la SD avec `python outils/mbti
 Si la carte reste vide avec la 4G, ouvrir la page dans Chrome plutôt que dans la fenêtre « Se connecter au réseau ».
 
 > ⚠️ Un **VPN actif** sur le téléphone empêche souvent d'atteindre `192.168.4.1` : le couper le temps d'utiliser la page.
+
+### Mise à jour par l'appli FOTA ESP32 (firmware 0.8.1 et plus)
+
+Le module inclut aussi la bibliothèque [FotaUniverselle](fota-universel/README.md) : l'appli **FOTA ESP32**,
+la même pour tous les ESP32, peut le mettre à jour. Téléphone sur le Wi-Fi **Moto_ESP32**, ouvrir l'appli :
+le module apparaît. Elle vérifie le `firmware.bin` (puce, projet, version) avant l'envoi et confirme la
+nouvelle version après le redémarrage. **Clé OTA = mot de passe du Wi-Fi du module** (refusée tant que c'est
+encore 12345678).
 
 ## Ce que fait l'application Android
 

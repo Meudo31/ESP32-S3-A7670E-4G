@@ -1,0 +1,85 @@
+name: FOTA universelle (bibliothèque, exemple, appli)
+
+on:
+  push:
+    paths:
+      - "fota-universel/**"
+      - ".github/workflows/fota-universel.yml"
+  pull_request:
+    paths:
+      - "fota-universel/**"
+      - ".github/workflows/fota-universel.yml"
+  workflow_dispatch:
+
+jobs:
+  exemple:
+    name: Exemple ${{ matrix.carte }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        carte: [esp32, esp32-s3, esp32-c3, esp32-s2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-fota-${{ matrix.carte }}-${{ hashFiles('fota-universel/exemple/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --upgrade platformio
+      - name: Compilation
+        run: pio run -d fota-universel/exemple -e ${{ matrix.carte }}
+      - name: Renommer
+        run: cp fota-universel/exemple/.pio/build/${{ matrix.carte }}/firmware.bin exemple-${{ matrix.carte }}.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exemple-${{ matrix.carte }}
+          path: exemple-${{ matrix.carte }}.bin
+
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fota-universel/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests et compilation de l'APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk FotaESP32.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FotaESP32-apk
+          path: fota-universel/android/FotaESP32.apk
+
+  # Liens directs, sans compte GitHub :
+  # https://github.com/Meudo31/ESP32-S3-A7670E-4G/releases/download/fota-test/FotaESP32.apk
+  publier:
+    needs: [exemple, apk]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: sortie
+          merge-multiple: true
+      - name: Release « fota-test »
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l sortie
+          gh release view fota-test >/dev/null 2>&1 || gh release create fota-test --prerelease \
+            --target "$GITHUB_SHA" --title "FOTA ESP32 : appli et exemples (test)" --notes "Version de test."
+          gh release upload fota-test sortie/* --clobber
+          gh release edit fota-test --notes "Compilé depuis la branche ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}, le $(date -u '+%d/%m/%Y à %H:%M') UTC. Clé OTA des exemples : cle-ota-a-changer."

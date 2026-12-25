@@ -8,6 +8,7 @@ on:
       - "web/**"
       - "outils/**"
       - "platformio.ini"
+      - "fota-universel/bibliotheque/**"
       - "partitions_moto.csv"
       - ".github/workflows/firmware.yml"
   pull_request:
@@ -17,6 +18,7 @@ on:
       - "web/**"
       - "outils/**"
       - "platformio.ini"
+      - "fota-universel/bibliotheque/**"
       - "partitions_moto.csv"
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
