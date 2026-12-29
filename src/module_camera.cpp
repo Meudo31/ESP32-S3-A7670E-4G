@@ -15,7 +15,9 @@ namespace {
 
 TaskHandle_t  tacheDeLaCamera = nullptr;
 SemaphoreHandle_t verrouDeLaCamera = nullptr;   // un seul accès au capteur à la fois (photo ou réglage)
-volatile bool cameraPrete     = false;
+volatile bool cameraPrete     = false;   // capteur trouvé au démarrage : les photos sont possibles
+bool          cameraEveillee  = false;   // pilote démarré et capteur alimenté (seulement pendant une photo)
+uint16_t      identifiantDuCapteur = 0;  // retenu au démarrage, le capteur n'étant plus lisible en veille
 const char*   etatActuel      = "pas encore démarrée";
 uint32_t      numeroDePhotoSansDate = 0;
 
@@ -135,9 +137,8 @@ void appliquerTousLesReglages() {
 }
 
 const char* nomDuCapteur() {
-    sensor_t* capteur = cameraPrete ? esp_camera_sensor_get() : nullptr;
-    if (capteur == nullptr) return "";
-    switch (capteur->id.PID) {
+    if (!cameraPrete || identifiantDuCapteur == 0) return "";
+    switch (identifiantDuCapteur) {
         case 0x26:   return "OV2640";
         case 0x77:   return "OV7725";
         case 0x7673: return "OV7670";
@@ -210,9 +211,57 @@ bool initialiserLaCamera() {
         etatActuel = "absente ou non alimentée (interrupteur DIP CAM ?)";
         return false;
     }
-    etatActuel = "prête";
-    ecrireDansLeJournal("[CAMERA] Caméra prête (capteur 0x%x).", esp_camera_sensor_get()->id.PID);
+    identifiantDuCapteur = esp_camera_sensor_get()->id.PID;
+    cameraEveillee = true;
     appliquerTousLesReglages();
+    return true;
+}
+
+// ───────────────────── Veille entre deux photos (économie d'énergie) ─────────────────────
+// La caméra n'est réveillée que le temps d'une photo. Entre deux photos :
+//   - le capteur est mis en veille (OV2640 : registre COM2, bit « standby » ; OV5640 : registre 0x3008) ;
+//   - le pilote est arrêté (esp_camera_deinit) : l'horloge XCLK de 20 MHz est coupée et les mémoires
+//     d'image (PSRAM) et de transfert (RAM interne) sont libérées.
+// Le courant n'est pas coupé : la carte n'a pas de broche pour ça (seulement l'interrupteur DIP « CAM »).
+// Au réveil, esp_camera_init remet le capteur à zéro (ce qui le sort de veille) et les réglages sont réappliqués.
+// Le bus I2C partagé avec la jauge (V2) n'est pas fermé : le pilote ne ferme que le bus qu'il a ouvert lui-même.
+
+const uint16_t IDENTIFIANT_OV2640   = 0x26;
+const int      REGISTRE_COM2_OV2640 = 0x109;   // 0x100 = banque « capteur », registre 0x09 (COM2)
+const int      BIT_DE_VEILLE_OV2640 = 0x10;    // COM2_STDBY
+const uint16_t IDENTIFIANT_OV5640   = 0x5640;
+const int      REGISTRE_SYSTEME_OV5640 = 0x3008;  // SYSTEM CTROL0
+const int      BIT_DE_VEILLE_OV5640    = 0x40;    // « software power down »
+// Après le réveil, l'exposition et la balance des blancs automatiques partent de zéro :
+// on jette au moins ce nombre d'images avant la photo (le réglage « jeter » peut en demander plus).
+const int      IMAGES_JETEES_AU_REVEIL = 6;
+
+void endormirLaCamera() {
+    if (!cameraEveillee) return;
+    sensor_t* capteur = esp_camera_sensor_get();
+    bool enVeille = false;
+    if (capteur != nullptr && capteur->set_reg != nullptr) {
+        if (capteur->id.PID == IDENTIFIANT_OV2640)
+            enVeille = capteur->set_reg(capteur, REGISTRE_COM2_OV2640, BIT_DE_VEILLE_OV2640, BIT_DE_VEILLE_OV2640) >= 0;
+        else if (capteur->id.PID == IDENTIFIANT_OV5640)
+            enVeille = capteur->set_reg(capteur, REGISTRE_SYSTEME_OV5640, BIT_DE_VEILLE_OV5640, BIT_DE_VEILLE_OV5640) >= 0;
+    }
+    const esp_err_t erreur = esp_camera_deinit();
+    cameraEveillee = false;
+    etatActuel = "en veille (réveillée seulement pour les photos)";
+    ecrireDansLeJournal("[CAMERA] Caméra en veille%s%s.", enVeille ? "" : " (veille du capteur non confirmée)",
+                        erreur == ESP_OK ? "" : " (arrêt du pilote incomplet)");
+}
+
+bool reveillerLaCamera() {
+    if (cameraEveillee) return true;
+    const uint32_t debut = millis();
+    if (!initialiserLaCamera()) {
+        etatActuel = "ne se réveille pas (interrupteur DIP CAM ?)";
+        return false;
+    }
+    etatActuel = "réveillée pour une photo";
+    ecrireDansLeJournal("[CAMERA] Caméra réveillée en %lu ms.", (unsigned long)(millis() - debut));
     return true;
 }
 
@@ -237,10 +286,15 @@ void prendreEtEnregistrerUnePhoto() {
     } else if (!carteSDMontee()) {
         resultat["ok"]  = false;
         resultat["msg"] = "Pas de carte SD";
+    } else if (!reveillerLaCamera()) {
+        resultat["ok"]  = false;
+        resultat["msg"] = String("Caméra ") + etatActuel;
     } else {
         // Les premières images peuvent dater d'avant la demande (ou d'avant un réglage) : on les jette.
         // Le réglage « jeter » permet d'en jeter plus, pour laisser l'exposition s'ajuster.
-        for (int jetee = 0; jetee < valeurDuReglage("jeter"); jetee++) {
+        // Juste après le réveil, on en jette davantage pour laisser l'exposition automatique se caler.
+        const int aJeter = max(valeurDuReglage("jeter"), IMAGES_JETEES_AU_REVEIL);
+        for (int jetee = 0; jetee < aJeter; jetee++) {
             camera_fb_t* ancienne = esp_camera_fb_get();
             if (ancienne) esp_camera_fb_return(ancienne);
         }
@@ -260,13 +314,19 @@ void prendreEtEnregistrerUnePhoto() {
                                 chemin.c_str(), (unsigned)image->len);
             esp_camera_fb_return(image);
         }
+        endormirLaCamera();
     }
     publierUnEvenementVersLAppli(resultat);
 }
 
 void tacheCamera(void*) {
     xSemaphoreTake(verrouDeLaCamera, portMAX_DELAY);
+    // Premier démarrage : on vérifie que le capteur est là (et quels réglages il accepte), puis on l'endort.
     cameraPrete = lesBrochesSontLibres() && initialiserLaCamera();
+    if (cameraPrete) {
+        ecrireDansLeJournal("[CAMERA] Caméra trouvée (capteur %s, 0x%x).", nomDuCapteur(), identifiantDuCapteur);
+        endormirLaCamera();
+    }
     xSemaphoreGive(verrouDeLaCamera);
     if (!cameraPrete) ecrireDansLeJournal("[CAMERA] Caméra %s.", etatActuel);
     publierLesReglages();
@@ -311,12 +371,15 @@ bool reglerLaCamera(const char* nom, int valeur, String& explication) {
             publierLesReglages();
             return true;
         }
-        sensor_t* capteur = esp_camera_sensor_get();
+        sensor_t* capteur = cameraEveillee ? esp_camera_sensor_get() : nullptr;
         if (capteur != nullptr) accepte = appliquerUnReglage(capteur, numero);
+        else if (REGLAGES[numero].appliquer != nullptr) accepte = !reglageNonPrisEnCharge[numero];   // connu depuis le démarrage
         xSemaphoreGive(verrouDeLaCamera);
     }
     if (!accepte) {
         explication = String(reglage.nom) + " : non pris en charge par le capteur " + nomDuCapteur();
+    } else if (cameraPrete && !cameraEveillee) {
+        explication = String(reglage.nom) + " = " + valeur + " (appliqué à la prochaine photo)";
     } else if (!cameraPrete) {
         explication = String(reglage.nom) + " = " + valeur + " mémorisé (caméra non démarrée)";
     } else {
@@ -334,7 +397,7 @@ void remettreLesReglagesDeLaCameraParDefaut() {
     memoirePermanente.end();
     lireLesReglagesMemorises();
     if (cameraPrete && verrouDeLaCamera != nullptr && xSemaphoreTake(verrouDeLaCamera, pdMS_TO_TICKS(10 * UNE_SECONDE_MS)) == pdTRUE) {
-        appliquerTousLesReglages();
+        if (cameraEveillee) appliquerTousLesReglages();   // sinon : appliqués au prochain réveil
         xSemaphoreGive(verrouDeLaCamera);
     }
     ecrireDansLeJournal("[CAMERA] Réglages remis par défaut.");
