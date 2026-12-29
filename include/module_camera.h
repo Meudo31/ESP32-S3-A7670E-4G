@@ -8,6 +8,11 @@
    La tâche attend une demande (application, ou plus tard SMS), prend la photo,
    l'enregistre et prévient l'application avec le chemin du fichier.
 
+   Économie d'énergie (0.8.3) : la caméra n'est réveillée que le temps de chaque photo
+   (environ une demi-seconde de plus par photo). Le reste du temps, le capteur est en veille,
+   l'horloge XCLK est coupée et les mémoires d'image sont libérées. Les réglages changés
+   pendant la veille sont appliqués à la photo suivante.
+
    ⚠️ Carte V2 : la caméra utilise GPIO 41 (signal HREF), où est branchée la bande
       NeoPixel. Les deux ne peuvent pas fonctionner ensemble : la caméra reste
       désactivée tant que la bande est sur GPIO 41 (voir configuration.h).

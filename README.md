@@ -81,6 +81,8 @@ Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** fai
   (`/photos/jj-mm-aaaa/jj-mm-aaaa_hh-mm-ss_ESP32-A7670.jpg`).
 - **Tous les réglages du capteur** (OV2640 / OV5640) depuis l'appli : taille, qualité, luminosité, contraste, saturation, netteté,
   balance des blancs, exposition, gain, effets, miroir, retournement, corrections de pixels, mire de test… et retour aux réglages par défaut.
+- **Économie d'énergie** (firmware 0.8.3) : la caméra n'est réveillée que le temps de chaque photo (environ une demi-seconde de plus).
+  Le reste du temps, le capteur est en veille et son horloge coupée. Pour la couper complètement : interrupteur DIP **CAM** sur OFF.
 
 ### 🏍️ Bus CAN de la moto (désactivé pour l'instant)
 - Écoute **seule** (le module n'envoie jamais rien sur le bus) avec le contrôleur TWAI intégré de l'ESP32-S3 et un transceiver 3,3 V SN65HVD230.
