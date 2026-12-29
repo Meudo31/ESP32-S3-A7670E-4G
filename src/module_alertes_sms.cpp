@@ -30,6 +30,7 @@ volatile bool actives = true;                 // interrupteur général
 volatile bool alerteDeDemarrage = true;       // SMS à l'allumage
 volatile bool alerteDePosition = true;        // SMS quand le GPS trouve une position
 volatile bool alerteDeDeplacement = true;     // SMS à chaque déplacement de plus de 5 km
+volatile bool alerteDeChute = true;           // SMS quand la moto reste couchée
 volatile bool testDemande = false;
 volatile bool referenceAOublier = false;      // les alertes reviennent : repartir de la position actuelle
 
@@ -41,6 +42,7 @@ void enregistrerLesReglages() {
     memoire.putBool("demarrage", alerteDeDemarrage);
     memoire.putBool("position", alerteDePosition);
     memoire.putBool("deplacement", alerteDeDeplacement);
+    memoire.putBool("chute", alerteDeChute);
     memoire.end();
 }
 
@@ -179,6 +181,7 @@ void activerUneAlerte(TypeDAlerte type, bool nouvelEtat) {
             if (nouvelEtat && !alerteDeDeplacement) referenceAOublier = true;
             alerteDeDeplacement = nouvelEtat;
             break;
+        case TypeDAlerte::CHUTE:       alerteDeChute = nouvelEtat; break;
     }
     enregistrerLesReglages();
 }
@@ -188,8 +191,17 @@ bool uneAlerteEstActive(TypeDAlerte type) {
         case TypeDAlerte::DEMARRAGE:   return alerteDeDemarrage;
         case TypeDAlerte::POSITION:    return alerteDePosition;
         case TypeDAlerte::DEPLACEMENT: return alerteDeDeplacement;
+        case TypeDAlerte::CHUTE:       return alerteDeChute;
     }
     return false;
+}
+
+bool envoyerUneAlerteDeChute(const String& texte) {
+    String message = texte;
+    const PositionGPS p = positionGPS();
+    if (p.positionValide) message += "\n" + lienMaps(p);
+    else message += "\n(pas de position GPS)";
+    return envoyer(message, alerteDeChute);
 }
 
 namespace {
@@ -253,6 +265,7 @@ bool demarrerModuleAlertesSMS() {
     alerteDeDemarrage   = memoire.getBool("demarrage", true);
     alerteDePosition    = memoire.getBool("position", true);
     alerteDeDeplacement = memoire.getBool("deplacement", true);
+    alerteDeChute       = memoire.getBool("chute", true);
     memoire.end();
     return creerTacheSurveillee(tacheDesAlertes, "Alertes", 4096, PRIORITE_BASSE, COEUR_TRAITEMENTS);
 }

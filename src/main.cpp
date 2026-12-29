@@ -11,6 +11,7 @@
      carte SD             Carte SD       montage et surveillance de la carte
      système              Systeme        mémoire, piles des tâches, infos processeur
      batterie             Batterie       jauge MAX17048, source d'alimentation
+     mouvement            Mouvement      MPU6050 : angle d'inclinaison, accélérations, chute
      néopixels            NeoPixels      13 animations sur la bande de 14 LED
      bouton               Bouton         change d'animation (10 s : mot de passe Wi-Fi d'origine)
      caméra               Camera         photos enregistrées sur la carte SD
@@ -55,6 +56,7 @@
 #include "module_journal.h"
 #include "module_mise_a_jour.h"
 #include "module_modem.h"
+#include "module_mouvement.h"
 #include "module_neopixels.h"
 #include "module_reseau_4g.h"
 #include "module_sms.h"
@@ -101,6 +103,7 @@ void setup() {
 
     // 3. Ce qui est branché directement sur l'ESP32.
     demarrer("Batterie",  demarrerModuleBatterie);
+    demarrer("Mouvement", demarrerModuleMouvement);   // MPU6050 sur le bus I2C de la jauge
     demarrer("NeoPixels", demarrerModuleNeopixels);
     demarrer("Bouton",    demarrerModuleBouton);
     demarrer("Caméra",    demarrerModuleCamera);
