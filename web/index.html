@@ -708,9 +708,9 @@ function dessinerMoto(id, angle, maxG, maxD) {
   const ra = (Math.max(-75, Math.min(75, angle)) - 90) * Math.PI / 180;
   x.strokeStyle = "#ff8a1f"; x.lineWidth = 6; x.lineCap = "round"; x.beginPath();
   x.moveTo(cx, cy); x.lineTo(cx + Math.cos(ra) * (r - 36), cy + Math.sin(ra) * (r - 36)); x.stroke();
-  x.fillStyle = "#e8eaed"; x.font = "bold 30px system-ui";
-  x.fillText((angle < 0 ? "◀ " : angle > 0 ? "▶ " : "") + Math.abs(angle).toFixed(0) + "°", cx, cy - r / 2.6);
-  x.textAlign = "start"; x.lineCap = "butt";
+  x.fillStyle = "#e8eaed"; x.font = "bold 26px system-ui"; x.textAlign = "start";
+  x.fillText((angle < 0 ? "◀ " : angle > 0 ? "▶ " : "") + Math.abs(angle).toFixed(0) + "°", 10, 30);
+  x.lineCap = "butt";
 }
 
 function ecranMouvement() {
