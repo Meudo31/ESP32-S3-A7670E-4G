@@ -20,6 +20,7 @@
 #include "module_horloge.h"
 #include "module_journal.h"
 #include "module_mise_a_jour.h"
+#include "module_mouvement.h"
 #include "module_neopixels.h"
 #include "module_reseau_4g.h"
 #include "module_sms.h"
@@ -83,6 +84,7 @@ struct LigneDuJournalPourLAppli { char texte[LONGUEUR_MAXIMUM_D_UNE_LIGNE_DU_JOU
 
 // Cadences d'envoi des données régulières (millisecondes)
 const uint32_t PERIODE_GPS        = 1000;
+const uint32_t PERIODE_MOUVEMENT  = 500;    // angle d'inclinaison : 2 fois par seconde (si le capteur est là)
 const uint32_t PERIODE_BATTERIE   = 5000;
 const uint32_t PERIODE_RESEAU     = 5000;
 const uint32_t PERIODE_SYSTEME    = 5000;
@@ -124,6 +126,7 @@ void envoyerLaCarteSIM() {
     d["al_dem"]     = uneAlerteEstActive(TypeDAlerte::DEMARRAGE) ? 1 : 0;
     d["al_pos"]     = uneAlerteEstActive(TypeDAlerte::POSITION) ? 1 : 0;
     d["al_dep"]     = uneAlerteEstActive(TypeDAlerte::DEPLACEMENT) ? 1 : 0;
+    d["al_chute"]   = uneAlerteEstActive(TypeDAlerte::CHUTE) ? 1 : 0;
     envoyerUnDocument(d);
 }
 void envoyerLaSynchro() {
@@ -154,6 +157,7 @@ void envoyerLeProcesseur() {
 }
 void envoyerLesMemoires()    { JsonDocument d; decrireLesMemoires(d);         envoyerUnDocument(d); }
 void envoyerLeBusCAN()       { JsonDocument d; decrireLeBusCAN(d);            envoyerUnDocument(d); }
+void envoyerLeMouvement()    { JsonDocument d; decrireLeMouvement(d);         envoyerUnDocument(d); }
 
 // Trames CAN vues, par paquets de 8 : {"t":"can_ids","debut":1,"fin":0,"l":[["18FEF100",1,8,1234,"0102...",3],...]}
 // Chaque trame : identifiant (hexa), 29 bits (0/1), longueur, compteur, données (hexa), âge en secondes.
@@ -241,6 +245,7 @@ void envoyerToutLEtat() {
     envoyerLesNeopixels();
     envoyerLAppelEnCours();
     envoyerLeBusCAN();
+    envoyerLeMouvement();
     envoyerLesReglagesDeLaCamera();
     envoyerLaSynchro();
 }
@@ -424,7 +429,8 @@ void commandeChoisirUnTypeDAlerte(const char* nom, const ArgumentsDeCommande& ar
     if (type == "demarrage") choix = TypeDAlerte::DEMARRAGE;
     else if (type == "position") choix = TypeDAlerte::POSITION;
     else if (type == "deplacement") choix = TypeDAlerte::DEPLACEMENT;
-    else { repondreALAppli(nom, false, "Type : demarrage, position ou deplacement"); return; }
+    else if (type == "chute") choix = TypeDAlerte::CHUTE;
+    else { repondreALAppli(nom, false, "Type : demarrage, position, deplacement ou chute"); return; }
     const bool active = arguments.second.toInt() != 0;
     activerUneAlerte(choix, active);
     repondreALAppli(nom, true, (String("Alerte ") + type + " " + (active ? "activée" : "coupée")).c_str());
@@ -448,6 +454,26 @@ void commandeEnregistrementCAN(const char* nom, const ArgumentsDeCommande& argum
     activerLEnregistrementCAN(arguments.premier.toInt() != 0);
     repondreALAppli(nom, true, enregistrementCANActif() ? "Enregistrement des trames activé" : "Enregistrement des trames coupé");
     envoyerLeBusCAN();
+}
+
+// MOUVEMENT_ZERO droite (étape 1, moto droite) ou bequille (étape 2, sur la béquille latérale).
+void commandeZeroDuMouvement(const char* nom, const ArgumentsDeCommande& arguments) {
+    String explication;
+    const bool reussi = etalonnerLeMouvement(arguments.premier, explication);
+    repondreALAppli(nom, reussi, explication.c_str());
+    envoyerLeMouvement();
+}
+
+void commandeEffacerLesMaximums(const char* nom, const ArgumentsDeCommande&) {
+    effacerLesMaximumsDuMouvement();
+    repondreALAppli(nom, true, "Maximums effacés");
+}
+
+void commandeEnregistrerLeMouvement(const char* nom, const ArgumentsDeCommande& arguments) {
+    activerLEnregistrementDuMouvement(arguments.premier.toInt() != 0);
+    repondreALAppli(nom, true, enregistrementDuMouvementActif() ? "Enregistrement du mouvement activé (/mouvement sur la SD)"
+                                                                : "Enregistrement du mouvement coupé");
+    envoyerLeMouvement();
 }
 
 void commandeTramesCAN(const char*, const ArgumentsDeCommande&) { envoyerLesTramesCAN(); }
@@ -648,6 +674,9 @@ const CommandeConnue COMMANDES[] = {
     { "CAN_ENREGISTRER",     commandeEnregistrementCAN },
     { "CAN_TRAMES",          commandeTramesCAN },
     { "CAN_EFFACER",         commandeEffacerCAN },
+    { "MOUVEMENT_ZERO",      commandeZeroDuMouvement },
+    { "MOUVEMENT_EFFACER",   commandeEffacerLesMaximums },
+    { "MOUVEMENT_ENREGISTRER", commandeEnregistrerLeMouvement },
     { "FICHIERS",            commandeListerUnDossier },
     { "FICHIER_RENOMMER",    commandeRenommer },
     { "FICHIER_DEPLACER",    commandeRenommer },
@@ -940,7 +969,7 @@ void preparerLeBluetooth() {
 void tacheAppli(void*) {
     static CommandeRecue commande;
     static LigneDuJournalPourLAppli ligne;
-    uint32_t dernierGPS = 0, derniereBatterie = 0, dernierReseau = 0, dernierSysteme = 0, dernierEnvoiLent = 0;
+    uint32_t dernierGPS = 0, dernierMouvement = 0, derniereBatterie = 0, dernierReseau = 0, dernierSysteme = 0, dernierEnvoiLent = 0;
     uint32_t derniereRelanceDeLAnnonce = 0;
     bool etaitAuthentifie = false;
 
@@ -974,6 +1003,7 @@ void tacheAppli(void*) {
         if (authentifie && !miseAJourEnCours() && !receptionDUnFichierEnCours()) {
             const uint32_t maintenant = millis();
             if (maintenant - dernierGPS       >= PERIODE_GPS)      { dernierGPS = maintenant;       envoyerLaPositionGPS(); envoyerLeBusCAN(); }
+            if (maintenant - dernierMouvement >= PERIODE_MOUVEMENT && etatDuMouvement().capteurPresent) { dernierMouvement = maintenant; envoyerLeMouvement(); }
             if (maintenant - derniereBatterie >= PERIODE_BATTERIE) { derniereBatterie = maintenant; envoyerLaBatterie(); }
             if (maintenant - dernierReseau    >= PERIODE_RESEAU)   { dernierReseau = maintenant;    envoyerLeReseau(); }
             if (maintenant - dernierSysteme   >= PERIODE_SYSTEME)  { dernierSysteme = maintenant;   envoyerLesMemoires(); envoyerLeProcesseur(); }

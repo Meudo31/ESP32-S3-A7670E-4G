@@ -191,6 +191,42 @@ th{color:var(--doux);font-weight:500}
   </div>
 </section>
 
+<!-- ═══════════ MOUVEMENT (MPU6050) ═══════════ -->
+<section id="s-mouv">
+  <div class="carte">
+    <h2>Inclinaison</h2>
+    <canvas id="cInclinaison" width="700" height="220" style="height:220px"></canvas>
+    <div id="mouvEtat"></div>
+  </div>
+  <div class="grille" id="mouvTuiles"></div>
+  <div class="carte" style="margin-top:10px">
+    <h2>Inclinaison (5 dernières minutes)</h2>
+    <canvas id="cInclinaisonHist" width="700" height="170"></canvas>
+  </div>
+  <div class="carte">
+    <h2>Étalonnage</h2>
+    <p class="aide">Le capteur peut être monté dans n'importe quel sens. Moteur coupé, moto immobile :<br>
+      1. moto <b>bien droite</b> (béquille d'atelier, ou tenue droite par quelqu'un), puis « Étape 1 » ;<br>
+      2. moto posée sur sa <b>béquille latérale</b>, puis « Étape 2 » (donne le sens de la marche).</p>
+    <div class="boutons">
+      <button onclick="cmd('MOUVEMENT_ZERO droite')">Étape 1 : moto droite</button>
+      <button onclick="cmd('MOUVEMENT_ZERO bequille')">Étape 2 : béquille latérale</button>
+    </div>
+  </div>
+  <div class="carte">
+    <h2>Réglages</h2>
+    <label class="case"><input type="checkbox" id="mouvEnr" onchange="cmd('MOUVEMENT_ENREGISTRER '+(this.checked?1:0))">Enregistrer sur la carte SD (10 mesures/s, dossier /mouvement)</label>
+    <div class="boutons">
+      <button onclick="cmd('MOUVEMENT_EFFACER')">Effacer les maximums</button>
+    </div>
+    <p class="aide">L'alerte SMS « moto couchée » se règle dans l'onglet Téléphone.</p>
+  </div>
+  <div class="carte">
+    <h2>Mesures brutes du capteur</h2>
+    <div id="mouvBrut"></div>
+  </div>
+</section>
+
 <!-- ═══════════ TÉLÉPHONE ═══════════ -->
 <section id="s-tel">
   <div class="carte">
@@ -230,6 +266,7 @@ th{color:var(--doux);font-weight:500}
     <label class="case"><input type="checkbox" id="alDem" onchange="cmd('ALERTES_TYPE demarrage|'+(this.checked?1:0))">Au démarrage du module</label>
     <label class="case"><input type="checkbox" id="alPos" onchange="cmd('ALERTES_TYPE position|'+(this.checked?1:0))">Première position GPS</label>
     <label class="case"><input type="checkbox" id="alDep" onchange="cmd('ALERTES_TYPE deplacement|'+(this.checked?1:0))">Déplacement de plus de 5 km</label>
+    <label class="case"><input type="checkbox" id="alChute" onchange="cmd('ALERTES_TYPE chute|'+(this.checked?1:0))">Moto couchée (capteur de mouvement)</label>
   </div>
   <div class="carte">
     <h2>Haut-parleur</h2>
@@ -435,7 +472,7 @@ const joindre = (d, n) => (d.endsWith("/") ? d : d + "/") + n;
 function voirMdp(c, ...ids) { ids.forEach(i => $(i).type = c.checked ? "text" : "password"); }
 
 // ─────────────────────────────── Onglets ───────────────────────────────
-const ONGLETS = [["bord", "Tableau de bord"], ["gps", "GPS"], ["moto", "Moto"], ["tel", "Téléphone"], ["photo", "Caméra"],
+const ONGLETS = [["bord", "Tableau de bord"], ["gps", "GPS"], ["moto", "Moto"], ["mouv", "Inclinaison"], ["tel", "Téléphone"], ["photo", "Caméra"],
                  ["fichiers", "Fichiers"], ["led", "LED"], ["synchro", "Synchro"], ["journal", "Journal"], ["systeme", "Système"]];
 let ongletActif = localStorage.getItem("onglet") || "bord";
 function choisirOnglet(nom) {
@@ -455,7 +492,7 @@ $("onglets").innerHTML = ONGLETS.map(([o, t]) => `<button data-o="${o}" onclick=
 
 // ─────────────────────────────── Échanges avec le module ───────────────────────────────
 const E = {};                 // dernier message reçu de chaque type (gps, bat, 4g, sys…)
-const H = { vit: [], alt: [], pos: [] };   // historiques (5 min)
+const H = { vit: [], alt: [], pos: [], incl: [] };   // historiques (5 min)
 let journal = [], smsListe = [], taches = [], tramesCan = [], dossier = "/", dossierLu = false, elements = [];
 let dernierNumero = 0, connecte = null, envoiEnCours = false, relevePrete = false;
 
@@ -551,6 +588,10 @@ function traiter(m) {
       elements = elements.concat(m.e || []);
       if (m.fin) dossierLu = true;
       break;
+    case "mouv":
+      E.mouv = m;
+      if (m.ok == 1) ajouterHistorique(H.incl, { t: Date.now(), v: m.incl });
+      break;
     case "gps":
       E.gps = m;
       if (m.fix == 1) {
@@ -572,7 +613,7 @@ function dessiner() {
   requestAnimationFrame(() => {
     dessinPrevu = false;
     entete();
-    const f = { bord: ecranBord, gps: ecranGps, moto: ecranMoto, tel: ecranTel, photo: ecranPhoto, fichiers: ecranFichiers,
+    const f = { bord: ecranBord, gps: ecranGps, moto: ecranMoto, mouv: ecranMouvement, tel: ecranTel, photo: ecranPhoto, fichiers: ecranFichiers,
                 led: ecranLed, synchro: ecranSynchro, systeme: ecranSysteme }[ongletActif];
     if (f) f();
   });
@@ -636,6 +677,8 @@ function ecranBord() {
   if (c.rap !== undefined) h += tuile("Rapport", echapper(c.rap));
   if (c.tmot !== undefined) h += tuile("Moteur", nombre(c.tmot), "°C");
   if (c.carb !== undefined) h += tuile("Carburant", nombre(c.carb), "%");
+  const mv = E.mouv || {};
+  if (mv.ok == 1) h += tuile("Inclinaison", (mv.incl < 0 ? "◀ " : mv.incl > 0 ? "▶ " : "") + nombre(Math.abs(mv.incl)), "° · max G " + nombre(mv.mg) + " / D " + nombre(mv.md));
   h += tuile("Batterie du module", b.ok == 1 ? nombre(b.pct) : "—", b.ok == 1 ? "% · " + nombre(b.v, 2) + " V" : "");
   h += tuile("Satellites", g.sat ?? "—", g.fix == 1 ? "position OK" : "recherche");
   h += tuile("Vitesse max", nombre(g.vmax), "km/h");
@@ -644,6 +687,56 @@ function ecranBord() {
   h += tuile("Allumé depuis", s.up !== undefined ? duree(s.up) : "—");
   $("bTuiles").innerHTML = h;
   courbe("cVitesse", H.vit, "v", "#ff8a1f", "km/h");
+}
+
+// ─────────────────────────────── Inclinaison (MPU6050) ───────────────────────────────
+function dessinerMoto(id, angle, maxG, maxD) {
+  const c = $(id); if (!c || !c.offsetParent) return;
+  const [x, L, Ht] = toile(c);
+  x.clearRect(0, 0, L, Ht);
+  const cx = L / 2, cy = Ht - 16, r = Math.min(L / 2 - 20, Ht - 40);
+  const arc = (a0, a1, couleur, l) => { x.strokeStyle = couleur; x.lineWidth = l; x.beginPath();
+    x.arc(cx, cy, r, -Math.PI / 2 + a0 * Math.PI / 180, -Math.PI / 2 + a1 * Math.PI / 180); x.stroke(); };
+  arc(-70, 70, "#2a3038", 10);
+  if (maxG) arc(-Math.min(maxG, 70), 0, "#4b3a20", 10);
+  if (maxD) arc(0, Math.min(maxD, 70), "#4b3a20", 10);
+  x.fillStyle = "#59626d"; x.font = "11px system-ui"; x.textAlign = "center";
+  for (const a of [-60, -45, -30, -15, 0, 15, 30, 45, 60]) {
+    const ra = (a - 90) * Math.PI / 180;
+    x.fillText(Math.abs(a) + "°", cx + Math.cos(ra) * (r - 22), cy + Math.sin(ra) * (r - 22) + 4);
+  }
+  const ra = (Math.max(-75, Math.min(75, angle)) - 90) * Math.PI / 180;
+  x.strokeStyle = "#ff8a1f"; x.lineWidth = 6; x.lineCap = "round"; x.beginPath();
+  x.moveTo(cx, cy); x.lineTo(cx + Math.cos(ra) * (r - 36), cy + Math.sin(ra) * (r - 36)); x.stroke();
+  x.fillStyle = "#e8eaed"; x.font = "bold 26px system-ui"; x.textAlign = "start";
+  x.fillText((angle < 0 ? "◀ " : angle > 0 ? "▶ " : "") + Math.abs(angle).toFixed(0) + "°", 10, 30);
+  x.lineCap = "butt";
+}
+
+function ecranMouvement() {
+  const m = E.mouv;
+  if (!m) { $("mouvEtat").innerHTML = '<p class="aide">En attente du module…</p>'; return; }
+  if (m.ok != 1) {
+    $("mouvEtat").innerHTML = '<p class="aide">Aucun MPU6050 trouvé. Câblage : VCC → 3,3 V, GND → GND, SDA → GPIO 15, SCL → GPIO 16 (AD0 à GND).</p>';
+    $("mouvTuiles").innerHTML = ""; $("mouvBrut").innerHTML = "";
+    dessinerMoto("cInclinaison", 0); return;
+  }
+  dessinerMoto("cInclinaison", m.incl, m.mg, m.md);
+  const etal = ["à faire (onglet ci-dessous)", "verticale faite, étape 2 conseillée", "complet"][m.etal] || "—";
+  $("mouvEtat").innerHTML = lignes([["Capteur", m.capteur], ["Étalonnage", etal], m.couchee == 1 && ["⚠️", "Moto couchée"]]);
+  $("mouvEnr").checked = m.enr == 1;
+  $("mouvTuiles").innerHTML =
+    tuile("Inclinaison", nombre(m.incl, 1), "°") + tuile("Tangage", nombre(m.tang, 1), "°") +
+    tuile("Max à gauche", nombre(m.mg), "°") + tuile("Max à droite", nombre(m.md), "°") +
+    tuile("Accélération", nombre(m.along, 2), "g") + tuile("Max accélération", nombre(m.macc, 2), "g") +
+    tuile("Max freinage", nombre(m.mfrein, 2), "g") + tuile("Choc max", nombre(m.choc, 1), "g · " + (m.chocs ?? 0) + " chocs");
+  const a = m.acc || [], g = m.gyro || [];
+  $("mouvBrut").innerHTML = lignes([
+    ["Accéléromètre (g)", `X ${nombre(a[0], 2)}  Y ${nombre(a[1], 2)}  Z ${nombre(a[2], 2)}  (total ${nombre(m.atot, 2)})`],
+    ["Gyroscope (°/s)", `X ${nombre(g[0], 1)}  Y ${nombre(g[1], 1)}  Z ${nombre(g[2], 1)}`],
+    ["Température du capteur", nombre(m.temp, 1) + " °C"], ["Erreurs de lecture", m.err ?? 0],
+  ]);
+  courbe("cInclinaisonHist", H.incl, "v", "#ff8a1f", "°");
 }
 
 function ecranGps() {
@@ -808,7 +901,7 @@ function ecranTel() {
   }
   if (s) {
     if (document.activeElement !== $("alerteNumero") && !$("alerteNumero").dataset.vu) { $("alerteNumero").value = s.alerte_num || ""; $("alerteNumero").dataset.vu = 1; }
-    $("alertes").checked = s.alertes == 1; $("alDem").checked = s.al_dem == 1; $("alPos").checked = s.al_pos == 1; $("alDep").checked = s.al_dep == 1;
+    $("alertes").checked = s.alertes == 1; $("alDem").checked = s.al_dem == 1; $("alPos").checked = s.al_pos == 1; $("alDep").checked = s.al_dep == 1; $("alChute").checked = s.al_chute == 1;
   }
   if (c && document.activeElement !== $("volume")) { $("volume").value = c.vol ?? 3; txt("volVal", c.vol ?? 3); }
   $("simInfos").innerHTML = lignes([

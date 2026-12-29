@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Dashboard
@@ -75,6 +76,7 @@ enum class Ecran(val titre: String, val icone: ImageVector) {
     TABLEAU("Tableau de bord", Icons.Filled.Dashboard),
     GPS("GPS et carte", Icons.Filled.Map),
     CAN("Bus CAN de la moto", Icons.Filled.Cable),
+    INCLINAISON("Inclinaison et accélérations", Icons.Filled.ScreenRotation),
     TELEPHONE("SMS, appels, 4G", Icons.Filled.Phone),
     PHOTO("Photo", Icons.Filled.CameraAlt),
     FICHIERS("Fichiers de la carte SD", Icons.Filled.Folder),
@@ -213,6 +215,7 @@ fun AppliMoto(
                     Ecran.TABLEAU -> EcranTableauDeBord(modifier, client) { ecran = it }
                     Ecran.GPS -> EcranGps(modifier, client)
                     Ecran.CAN -> EcranCanBus(modifier, client)
+                    Ecran.INCLINAISON -> EcranInclinaison(modifier, client)
                     Ecran.TELEPHONE -> EcranTelephone(modifier, client)
                     Ecran.PHOTO -> EcranCamera(modifier, client)
                     Ecran.FICHIERS -> EcranFichiers(modifier, client)
@@ -243,7 +246,7 @@ fun AppliMoto(
 private val COMMANDES_A_CONFIRMER = setOf(
     "FICHIER_RENOMMER", "FICHIER_DEPLACER", "FICHIER_SUPPRIMER", "DOSSIER_CREER", "SMS_SUPPRIMER",
     "SONS_INSTALLER", "REBOOT", "PING", "APPELER", "SON_TEST", "MICRO_TEST", "MICRO_GAIN", "APPEL_AUTO", "SON_JOUER", "ALERTES_NUMERO", "ALERTES", "ALERTES_TYPE", "ALERTES_TEST",
-    "CAN_VITESSE", "CAN_ENREGISTRER", "CAN_EFFACER",
+    "CAN_VITESSE", "CAN_ENREGISTRER", "CAN_EFFACER", "MOUVEMENT_ZERO", "MOUVEMENT_EFFACER", "MOUVEMENT_ENREGISTRER",
     "SYNCHRO_WIFI", "SYNCHRO_SERVEUR", "SYNCHRO_GOOGLE", "SYNCHRO_GOOGLE_JETON", "SYNCHRO", "SYNCHRO_CAN", "SYNCHRO_MAINTENANT",
 )
 

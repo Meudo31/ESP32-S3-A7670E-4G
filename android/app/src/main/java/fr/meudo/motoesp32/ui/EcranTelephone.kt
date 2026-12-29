@@ -367,6 +367,7 @@ private fun CarteDesAlertes(client: MotoBleClient, sim: fr.meudo.motoesp32.ble.E
         LigneDAlerte(client, "À l'allumage", "demarrage", sim.alerteDemarrage, sim.alertesActives)
         LigneDAlerte(client, "Position GPS trouvée", "position", sim.alertePosition, sim.alertesActives)
         LigneDAlerte(client, "Déplacement de plus de 5 km", "deplacement", sim.alerteDeplacement, sim.alertesActives)
+        LigneDAlerte(client, "Moto couchée (capteur de mouvement)", "chute", sim.alerteChute, sim.alertesActives)
         Text(
             "Depuis ce numéro, un SMS « Stop » coupe les alertes et « Marche » les remet (le module répond par SMS).",
             style = MaterialTheme.typography.bodySmall,

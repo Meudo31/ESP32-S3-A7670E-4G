@@ -150,7 +150,35 @@ object Protocole {
                 alerteDemarrage = j.optInt("al_dem", 1) == 1,
                 alertePosition = j.optInt("al_pos", 1) == 1,
                 alerteDeplacement = j.optInt("al_dep", 1) == 1,
+                alerteChute = j.optInt("al_chute", 1) == 1,
             ))
+            "mouv" -> {
+                val m = EtatMouvement(
+                    capteurPresent = j.optInt("ok") == 1,
+                    capteur = j.optString("capteur"),
+                    etapesDEtalonnage = j.optInt("etal"),
+                    inclinaison = j.optDouble("incl", 0.0),
+                    tangage = j.optDouble("tang", 0.0),
+                    accelerationLongitudinale = j.optDouble("along", 0.0),
+                    accelerationTotale = j.optDouble("atot", 0.0),
+                    maxGauche = j.optDouble("mg", 0.0),
+                    maxDroite = j.optDouble("md", 0.0),
+                    maxAcceleration = j.optDouble("macc", 0.0),
+                    maxFreinage = j.optDouble("mfrein", 0.0),
+                    chocMaximum = j.optDouble("choc", 0.0),
+                    nombreDeChocs = j.optInt("chocs"),
+                    couchee = j.optInt("couchee") == 1,
+                    temperature = j.optDouble("temp", 0.0),
+                    erreurs = j.optInt("err"),
+                    enregistrement = j.optInt("enr") == 1,
+                    accelerometre = j.optJSONArray("acc")?.let { a -> List(a.length()) { a.optDouble(it, 0.0) } } ?: emptyList(),
+                    gyroscope = j.optJSONArray("gyro")?.let { a -> List(a.length()) { a.optDouble(it, 0.0) } } ?: emptyList(),
+                )
+                val historique = if (m.capteurPresent) {
+                    (etat.historiqueInclinaison + PointInclinaison(maintenantMs, m.inclinaison)).takeLast(TAILLE_DES_HISTORIQUES * 2)
+                } else etat.historiqueInclinaison
+                etat.copy(mouvement = m, historiqueInclinaison = historique)
+            }
             "sys" -> etat.copy(systeme = EtatSysteme(
                 versionFirmware = j.optString("fw"),
                 compilation = j.optString("build"),
@@ -421,7 +449,22 @@ data class EtatSim(
     val etat: String, val iccid: String, val imsi: String, val numero: String,
     val numeroDesAlertes: String = "", val alertesActives: Boolean = false,
     val alerteDemarrage: Boolean = true, val alertePosition: Boolean = true, val alerteDeplacement: Boolean = true,
+    val alerteChute: Boolean = true,
 )
+
+/** Capteur de mouvement MPU6050 (message « mouv », voir module_mouvement.cpp). Angles en degrés, accélérations en g. */
+data class EtatMouvement(
+    val capteurPresent: Boolean, val capteur: String, val etapesDEtalonnage: Int,
+    /** > 0 : penchée à droite, < 0 : à gauche. */
+    val inclinaison: Double, val tangage: Double,
+    /** > 0 : accélère, < 0 : freine. */
+    val accelerationLongitudinale: Double, val accelerationTotale: Double,
+    val maxGauche: Double, val maxDroite: Double, val maxAcceleration: Double, val maxFreinage: Double,
+    val chocMaximum: Double, val nombreDeChocs: Int, val couchee: Boolean, val temperature: Double,
+    val erreurs: Int, val enregistrement: Boolean, val accelerometre: List<Double>, val gyroscope: List<Double>,
+)
+
+data class PointInclinaison(val instantMs: Long, val degres: Double)
 
 data class EtatSysteme(
     val versionFirmware: String, val compilation: String, val versionCarte: String, val puce: String,
@@ -492,6 +535,8 @@ data class EtatDuModule(
     val historiqueCan: List<PointCan> = emptyList(),
     val synchro: EtatSynchro? = null,
     val testWifi: TestWifi? = null,
+    val mouvement: EtatMouvement? = null,
+    val historiqueInclinaison: List<PointInclinaison> = emptyList(),
 )
 
 /** Résultat du test de connexion au Wi-Fi de la maison : etat -1 aucun, 0 échec, 1 réussi, 2 en cours. */

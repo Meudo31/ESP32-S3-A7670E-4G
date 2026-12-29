@@ -101,6 +101,14 @@ Les deux liens ci-dessous sont toujours ceux de la **dernière compilation** fai
 ### 🔋 Batterie et alimentation
 - Jauge MAX17048 : charge (%), tension, en charge ou non, autonomie estimée, source d'alimentation (moto 12 V, USB ou batterie, déduite de la charge).
 
+### 🧭 Inclinaison et accélérations (MPU6050, firmware 0.9.0)
+- Gyroscope + accéléromètre 6 axes **MPU6050** sur le bus I2C de la jauge : VCC → 3,3 V, GND, SDA → GPIO 15 (broche 15 du connecteur), SCL → GPIO 16 (broche 17), AD0 à GND (adresse 0x68 ; 0x69 aussi essayée).
+- Angle d'inclinaison gauche / droite (gyroscope recalé par la vitesse GPS en virage), tangage, accélération / freinage en g, maximums, chocs.
+- Étalonnage en 2 étapes (moto droite, puis sur la béquille latérale) : le capteur peut être monté dans n'importe quel sens.
+- **Moto couchée** plus de 5 s à l'arrêt → SMS au numéro des alertes avec la position (alerte « chute », coupable).
+- Enregistrement facultatif sur la SD (10 mesures/s). Onglet « Inclinaison » de la page web, écran « Inclinaison et accélérations » de l'appli.
+- Commandes : `MOUVEMENT_ZERO droite|bequille`, `MOUVEMENT_EFFACER`, `MOUVEMENT_ENREGISTRER 0|1`, `ALERTES_TYPE chute|0/1`.
+
 ### 💾 Carte SD et journal
 - **Journal** du module : port série, carte SD (un fichier par jour, `/journaux/jj-mm-aaaa.log`) et en direct dans l'appli.
 - **Explorateur de fichiers** pour l'appli : parcourir, renommer, déplacer, supprimer, créer un dossier, télécharger, envoyer un fichier.
@@ -249,6 +257,7 @@ Broches qui changent entre V1 et V2 (voir [`src/module_carte.cpp`](src/module_ca
 | Fonction | V1 | V2 |
 |---|---|---|
 | Jauge batterie MAX17048 (SDA / SCL) | 3 / 2 | 15 / 16 |
+| Capteur de mouvement MPU6050 (même bus I2C) | 3 / 2 | 15 / 16 |
 | Caméra XCLK, VSYNC, HREF, PCLK | 34, 36, 35, 37 | 39, 42, 41, 46 |
 
 Au démarrage, le module cherche la jauge sur 15/16 (V2), puis sur 3/2 (V1), puis regarde la taille de la PSRAM.
@@ -316,6 +325,7 @@ Le module répond par SMS pour confirmer.
 /gps/jj-mm-aaaa.csv                   trace GPS du jour
 /photos/jj-mm-aaaa/*.jpg              photos, un dossier par jour
 /can/jj-mm-aaaa/*.csv                 trames CAN brutes (quand le bus est actif)
+/mouvement/jj-mm-aaaa/hh-mm-ss.csv    inclinaison et accélérations (si l'enregistrement est activé)
 /sons/sms.wav, /sons/sonnerie.wav     sons personnalisés (facultatifs)
 /synchro/progression.txt              ce qui est déjà parti chez Google
 ```
